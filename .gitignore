@@ -1,0 +1,28 @@
+# runtime artifacts
+page.txt
+shot.png
+shot.jpg
+*.png
+# …but the shipped icons and the README screenshots are part of the product
+!extension/*.png
+!references/images/*.png
+.guard-test-*/
+
+# dependencies (installed locally for `npm test`)
+node_modules/
+
+# windows
+Thumbs.db
+desktop.ini
+
+# npm pack output
+*.tgz
+
+# extension signing key (ADR-003): keeps the extension id stable, never ship the private half
+extension-key.pem
+
+# local developer scratch: v1 audit log and probe scripts, not part of the package
+/spike/
+
+# profile backups created by the install snippet in README.zh.md §2
+dsh-browser-pilot.bak-*

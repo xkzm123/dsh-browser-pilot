@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DSH 浏览器领航员</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <img class="logo" src="../icon-popup.png" alt="" width="24" height="24" />
+      <div class="ident">
+        <strong>DSH 浏览器领航员</strong>
+        <span id="status" class="status">读取中…</span>
+      </div>
+      <span id="dot" class="dot" data-state="idle" title="连接状态"></span>
+    </header>
+
+    <p id="toast" class="toast" data-kind="info" role="status" aria-live="polite" hidden></p>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="label">配对串</span>
+        <span id="pair-state" class="tag" data-state="idle">未配置</span>
+      </div>
+      <div class="row">
+        <input id="pair" type="text" spellcheck="false" autocomplete="off" placeholder="127.0.0.1:18765#&lt;64 位 hex&gt;" />
+        <button id="save" type="button" class="primary">保存</button>
+      </div>
+      <p class="hint">在 DSH 里打开 设置 → 浏览器领航员 → 一键获取配对串，粘到上面。格式是 <code>host:port#token</code>。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="label">debugger 权限</span>
+        <span id="perm-state" class="tag" data-state="off">未授权</span>
+      </div>
+      <p id="perm-hint" class="hint">没拿到 debugger 时只能读文本、点元素、填表。它是 manifest 里的必需权限：到 edge://extensions 点一次「重新加载」就能拿到，之后整页截图、控制台、跑 JS、塞文件都可用。</p>
+      <button id="grant" type="button" class="wide accent">授权 debugger</button>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button id="reconnect" type="button">重连</button>
+        <button id="disconnect" type="button">强制断开</button>
+      </div>
+      <label class="check">
+        <input id="hold" type="checkbox" />
+        <span>长挂模式（关闭 30 秒空闲自动 detach）</span>
+      </label>
+      <p id="detail" class="hint mono"></p>
+    </section>
+
+    <footer class="foot">
+      <span id="meta">protocol — · version —</span>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

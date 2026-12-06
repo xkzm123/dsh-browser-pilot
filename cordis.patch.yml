@@ -1,0 +1,35 @@
+# dsh-browser-pilot — bundle layer for a dsh profile.
+#
+# `dsh plugin --profile <name> add dsh-browser-pilot` registers this package's
+# `dsh.bundle` manifest, so the profile picks up the row below on the next boot
+# without any extra command line.
+#
+# v2 architecture: the plugin starts a loopback WebSocket server (127.0.0.1
+# only, token + Origin gated) and an MV3 extension connects to it. The agent
+# tools speak tabs and DOM to the extension; on Windows, `engine: uia` keeps the
+# old UI Automation path as a capability subset.
+#
+# engine picks the engine and is also the switch in Settings -> Plugins ->
+# dsh-browser-pilot:
+#   extension  only the MV3 extension (fails with SERVER_NOT_READY if absent)
+#   uia        only Windows UI Automation (no DOM, no cookies, no JavaScript)
+#   auto       extension when connected, else UIA on Windows (default)
+#
+# wsPort must match the port in the pairing string pasted into the extension.
+# allowedExtensionIds is the whitelist of extension ids; empty accepts any
+# chrome-extension:// origin while the token still gates the handshake.
+# uploadRoots is empty by default, which refuses every browser_upload.
+
+- insert:
+    - id: dsh-browser-pilot
+      name: dsh-browser-pilot
+      config:
+        timeoutMs: 60000
+        engine: auto
+        wsPort: 18765
+        allowedExtensionIds:
+          - engdkmknmmhbpmpejhkbhmccjdkbjhpa
+        uploadRoots: []
+        maxUploadBytes: 26214400
+        scriptPath: ''
+        token: ''
