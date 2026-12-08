@@ -11,7 +11,7 @@ path `lib/router.js` → `lib/tools.js` use.
 ```
 e2e/playwright.config.js   one worker, no webServer, channel/headless from env
 e2e/fixtures.js            persistent context + extension + bridge server + fixture page
-e2e/bridge.spec.js         S0–S5 chains + the MV3 35 s idle-survival check
+e2e/bridge.spec.js         S0–S6 chains + the MV3 35 s idle-survival check
 ```
 
 ## Run it
@@ -20,7 +20,7 @@ e2e/bridge.spec.js         S0–S5 chains + the MV3 35 s idle-survival check
 npm run e2e                        # same as: playwright test --config e2e/playwright.config.js
 npm run e2e -- --grep S3           # one chain
 npm run e2e -- --debug             # Playwright inspector (the suite is headed by default)
-E2E_SKIP_SLOW=1 npm run e2e        # skip the 35 s MV3 test: ~9 s instead of ~38 s
+E2E_SKIP_SLOW=1 npm run e2e        # skip the 35 s MV3 test: ~10 s instead of ~38 s
 ```
 
 No browser download is needed: the suite uses a channel that is already installed
@@ -46,11 +46,20 @@ Failure screenshots of the fixture page land in `e2e/.artifacts/` (gitignored).
 | S3 | `page.click` **by ref** increments the page counter, and the extension never attached `chrome.debugger` to that tab | page-side DOM events |
 | S4 | `page.type` writes through the **native value setter** (React's tracked-value trap stays at 0) and the page's own `input` listener runs with `inputType: "insertText"` | page-side |
 | S5 | `page.screenshot` returns real JPEG bytes (`/9j/` prefix) with plausible dimensions; `debugger.status` reports `permission: true` | `captureVisibleTab` |
+| S6 | `page.query` edits the live DOM (`setText`, `setAttr`, `setStyle`, `removeAttr`, `remove`) and the page itself agrees | page-side (no debugger) |
 | slow | the MV3 worker survives 35 s idle (~30 s eviction) and still answers **on the same socket** (`connectedAt` unchanged, zero `disconnect` events) | keepalive |
 
 "Independent evidence" in the spec: after a bridge call the test also reads the fixture
 page's own counters through Playwright (`window.__e2e`). A bridge bug cannot make a
 broken DOM action look green, and a Playwright-only success cannot hide a broken frame.
+
+## What this suite cannot exercise
+
+Playwright keeps its own CDP session on every page target, and Chromium allows **one** debugger per tab. Every CDP-only
+method (`page.runJs`, `page.cookies`, `page.upload`, `page.consoleErrors`, `page.networkErrors`) therefore fails here with
+`DEBUGGER_ALREADY_ATTACHED` — that is a limitation of the harness, not of the extension. Those paths are covered by
+`tests/guard.test.js`, `tests/extension-boot.test.js` and the manual protocol in `references/agent-checks.md`; the
+page-side chains (S1–S6) are the ones this suite proves end to end.
 
 ## Channels, measured on this machine (2026-12)
 

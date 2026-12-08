@@ -3,8 +3,11 @@
  *
  * `page.query` folds a dozen small read/write operations (items, attrs, text,
  * click, fill, cookies, storage, elementAt, styles…) into one shape so a model
- * can explore a page without a new RPC per idea. `page.storage` is separate
- * because the protocol marks it sensitive.
+ * can explore a page without a new RPC per idea. The edit ops (setText, setHtml,
+ * setAttr, removeAttr, setStyle, remove) are the Elements-panel half: they
+ * change the live DOM from the page itself, so they work even when DevTools
+ * already owns the tab's debugger session. `page.storage` is separate because
+ * the protocol marks it sensitive.
  *
  * @module dsh-browser-pilot/extension/content/query
  */
@@ -183,6 +186,64 @@ export function queryOp(params) {
     case 'fill': {
       const merged = { ...p, text: typeof p.value === 'string' ? p.value : '' }
       return typeInto({ ...merged, clear: true })
+    }
+    // ---------------------------------------------------------------- editing
+    // The DevTools Elements panel, minus the panel. These run in the page, so
+    // they keep working while DevTools owns the tab's debugger session — which
+    // is exactly when page.runJs cannot attach.
+    case 'setText': {
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const before = collapse(el.innerText || el.textContent || '').slice(0, 200)
+      el.textContent = typeof p.value === 'string' ? p.value : ''
+      return { op, selector: cssPath(el), before, changed: true }
+    }
+    case 'setHtml': {
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const before = String(el.innerHTML || '').slice(0, 200)
+      const html = typeof p.value === 'string' ? p.value : ''
+      el.innerHTML = html
+      return { op, selector: cssPath(el), before, chars: html.length, changed: true }
+    }
+    case 'setAttr': {
+      if (typeof p.attr !== 'string' || !p.attr) return fail('BAD_REQUEST', 'setAttr needs attr', 'Pass attr, e.g. "aria-expanded" or "data-state".')
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const before = el.getAttribute(p.attr)
+      el.setAttribute(p.attr, typeof p.value === 'string' ? p.value : '')
+      return { op, selector: cssPath(el), attr: p.attr, before, value: el.getAttribute(p.attr), changed: true }
+    }
+    case 'removeAttr': {
+      if (typeof p.attr !== 'string' || !p.attr) return fail('BAD_REQUEST', 'removeAttr needs attr', 'Pass attr, e.g. "disabled" or "aria-hidden".')
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const before = el.getAttribute(p.attr)
+      el.removeAttribute(p.attr)
+      return { op, selector: cssPath(el), attr: p.attr, before, removed: before !== null, changed: before !== null }
+    }
+    case 'setStyle': {
+      if (typeof p.prop !== 'string' || !p.prop) return fail('BAD_REQUEST', 'setStyle needs prop', 'Pass prop, e.g. "color", "display" or "opacity".')
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const style = /** @type {HTMLElement} */ (el).style
+      const before = style.getPropertyValue(p.prop) || ''
+      style.setProperty(p.prop, typeof p.value === 'string' ? p.value : '')
+      return { op, selector: cssPath(el), prop: p.prop, before, value: style.getPropertyValue(p.prop), changed: true }
+    }
+    case 'remove': {
+      const target = resolveElement(p)
+      if (target.error) return target.error
+      const el = target.el
+      const selector = cssPath(el)
+      const tag = String(el.localName || '')
+      el.remove()
+      return { op, selector, tag, removed: !el.isConnected, changed: true }
     }
     case 'submit': {
       const resolved = resolveElement(p)

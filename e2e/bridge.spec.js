@@ -216,6 +216,63 @@ test('S5 page.screenshot returns real image bytes and debugger.status reports th
 })
 
 // ---------------------------------------------------------------------------
+// S6 — live DOM editing through page.query (the Elements-panel half)
+// ---------------------------------------------------------------------------
+
+test('S6 page.query edits the live DOM without needing the debugger', async ({ harness, fixtureTab }) => {
+  const { tabId, page } = fixtureTab
+
+  const text = await harness.call(
+    'page.query',
+    { op: 'setText', selector: '#heading', value: 'edited by page.query' },
+    { tabId },
+  )
+  expect(text.changed).toBe(true)
+  expect(text.before).toBe('DSH E2E Fixture')
+
+  const attr = await harness.call(
+    'page.query',
+    { op: 'setAttr', selector: '#count', attr: 'data-state', value: 'hot' },
+    { tabId },
+  )
+  expect(attr.changed).toBe(true)
+  expect(attr.before).toBe(null)
+
+  const styled = await harness.call(
+    'page.query',
+    { op: 'setStyle', selector: '#count', prop: 'color', value: 'rgb(4, 5, 6)' },
+    { tabId },
+  )
+  expect(styled.changed).toBe(true)
+
+  const dropped = await harness.call(
+    'page.query',
+    { op: 'removeAttr', selector: '#count', attr: 'data-state' },
+    { tabId },
+  )
+  expect(dropped.removed).toBe(true)
+
+  const removed = await harness.call('page.query', { op: 'remove', selector: '#intro' }, { tabId })
+  expect(removed.removed).toBe(true)
+
+  // Independent evidence: Playwright reads the page it never edited itself.
+  const observed = await page.evaluate(() => ({
+    heading: document.querySelector('#heading')?.textContent,
+    state: document.querySelector('#count')?.getAttribute('data-state'),
+    color: getComputedStyle(document.querySelector('#count')).color,
+    intro: document.querySelector('#intro'),
+  }))
+  expect(observed.heading).toBe('edited by page.query')
+  expect(observed.state).toBe(null)
+  expect(observed.color).toBe('rgb(4, 5, 6)')
+  expect(observed.intro).toBe(null)
+
+  // Editing is a DOM write, so the protocol now serialises it with the clicks.
+  const readBack = await harness.call('page.query', { op: 'text', selector: '#heading' }, { tabId })
+  expect(readBack.text).toBe('edited by page.query')
+})
+
+// ---------------------------------------------------------------------------
 // MV3 idle survival (slow)
 // ---------------------------------------------------------------------------
 

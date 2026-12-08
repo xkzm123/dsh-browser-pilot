@@ -1,4 +1,4 @@
-# Agent 验收协议 · dsh-browser-pilot 2.3.0
+# Agent 验收协议 · dsh-browser-pilot 2.4.0
 
 > **给执行者模型看的**。人类读者请走 [README.zh.md](../README.zh.md) 与 [troubleshooting.md](troubleshooting.md)。
 > 用法：新会话里说 *"按 `references/agent-checks.md` 跑一遍验收，最后给我结论表"* 即可。
@@ -24,7 +24,7 @@
 | 服务端状态目录 | 发起一次被拒的上传后 `ls "$env:USERPROFILE\.dsh\browser-pilot\audit.log"` 的时间戳 | 刚更新（2.0.0 会写到旧目录 `browser-bridge`） |
 | 扩展版本 | `browser_status` 的 client 行 | `edge/2.3.0` |
 
-**版本不一致时整轮作废**：服务端 2.3.0 + 扩展 2.2.x（或反过来）是未支持的混装，测出来的缺陷不归属任何一版。
+**版本不一致时整轮作废**：服务端 2.4.0 + 扩展 2.2.x（或反过来）是未支持的混装，测出来的缺陷不归属任何一版。
 
 ## 1. 预检 P（全绿才继续，否则整轮作废）
 
@@ -34,7 +34,7 @@
 | P2 | `browser_status` | `pairing:` 行形如 `^127\.0\.0\.1:18765#[0-9a-f]{64}$` |
 | P3 | `browser_status` | 存在 `client …` 行且方括号内含 `debugger` |
 | P4 | `browser_tabs` | 至少 1 个 http(s) 标签页可用 |
-| P5 | §0.5 三行 | 服务端 `2.3.0` + 扩展 `edge/2.3.0` |
+| P5 | §0.5 三行 | 服务端 `2.4.0` + 扩展 `edge/2.4.0` |
 
 任一失败：立即输出「环境未就绪 + P<id> 的原始返回」并停止。
 
@@ -60,7 +60,7 @@
   1. shell：`Select-String -Path "<repo>\extension\manifest.json" -Pattern '"version"|"debugger"|optional_permissions'`
   2. `browser_screenshot {file:"<已存在目录>/t2.png"}`（普通 http 页）
 - **断言**
-  - manifest `version == "2.3.0"`，`permissions` 含 `"debugger"`，且**没有** `optional_permissions` 键
+  - manifest `version == "2.4.0"`，`permissions` 含 `"debugger"`，且**没有** `optional_permissions` 键
   - 步骤 2 返回 `^[A-Z]:\\.+\.png \(\d+x\d+, ~\d+ KB\)$`；文件存在且 > 0 字节
   - 步骤 2 不返回 `CDP_DISABLED`、不返回裸 `ENOENT`
 - **只读**：不修改用户浏览器设置
@@ -74,7 +74,7 @@
   2. 反例：需要改扩展 storage，属破坏性 → 默认**跳过**，标 `SKIPPED(env)`，不扣分
 - **断言**
   - `extension: connected`
-  - client 行的 `version` == `2.3.0`，`browser` ∈ {`edge`,`chrome`}
+  - client 行的 `version` == `2.4.0`，`browser` ∈ {`edge`,`chrome`}
 
 ### T4 读页面链路
 
@@ -199,7 +199,7 @@
 
 ```
 结论：PASS 9 / FAIL 2 / MANUAL 1 / SKIPPED 1
-环境：edge 1xx · 服务端 2.3.0 · 扩展 2.3.0 · engine auto→extension · 日期
+环境：edge 1xx · 服务端 2.4.0 · 扩展 2.4.0 · engine auto→extension · 日期
 ```
 
 | ID | 结果 | 断言点 | 证据（≤200 字符） |
@@ -213,10 +213,10 @@
 
 | ID | 测什么（一句话任务） | 核心断言 | 破坏性 | 依赖 |
 |---|---|---|---|---|
-| P | 环境自检：桥在听、配对串合法、扩展带 debugger、有可用标签页、**版本对得上** | `pairing` 匹配 64hex + client 含 `debugger` + 服务端/扩展都 `2.3.0` | 否 | — |
+| P | 环境自检：桥在听、配对串合法、扩展带 debugger、有可用标签页、**版本对得上** | `pairing` 匹配 64hex + client 含 `debugger` + 服务端/扩展都 `2.4.0` | 否 | — |
 | T1 | 控制平面：配对串可取且与 `ws-token` 一致 | `/pairing` == 文件内容 | 否 | P |
 | T2 | 扩展装载：2.3.0 且 debugger 是**必需**权限，截图通路可用 | manifest 无 `optional_permissions` + 截图文件非空 | 否 | P |
-| T3 | 配对结果正确：连上即 `connected`，版本/浏览器可核 | `extension: connected` + `edge/2.3.0` | 否 | T1 |
+| T3 | 配对结果正确：连上即 `connected`，版本/浏览器可核 | `extension: connected` + `edge/2.4.0` | 否 | T1 |
 | T4 | 页面读链路：导航→信息→正文 | 正文非空 + host 正确 + `opened … in tab N` 带尾斜杠 | 否 | P |
 | T5 | 标签页语义：默认原地覆盖、`newTab` 才新建、新标签接管默认目标、非 http(s) 被拒 | tabId 不变 + `opened … in tab N` + 后续无 tabId 调用落在新标签 + `GUARD_BLOCKED` | 是 | T4 |
 | T6 | 输入与点击：React 受控输入整串保留、点击命中 | 输入框 `value` == 全串 + `matched after` | 是 | P |

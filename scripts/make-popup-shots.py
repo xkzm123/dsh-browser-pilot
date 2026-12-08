@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -30,6 +31,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Version and client name are read from the source of truth, so a release bump
+# can never leave a stale screenshot behind (2.2.0 once shipped in a 2.3 README).
+PKG_VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+CLIENT_NAME = re.search(r"CLIENT_NAME\s*=\s*'([^']+)'", (ROOT / "lib" / "protocol.js").read_text(encoding="utf-8")).group(1)
 POPUP = ROOT / "extension" / "popup"
 OUT = ROOT / "references" / "images"
 CSS_SCALE = 2  # device scale factor: 380x560 CSS -> 760x1120 px
@@ -51,8 +57,8 @@ CONNECTED = {
         "wsState": "open",
         "connected": True,
         "protocol": 3,
-        "client": "dsh-browser-pilot-mv3",
-        "version": "2.2.0",
+        "client": CLIENT_NAME,
+        "version": PKG_VERSION,
         "browser": "edge",
         "pair": PAIR,
         "capabilities": ["tabs", "scripting", "storage", "alarms", "debugger"],

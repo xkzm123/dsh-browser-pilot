@@ -454,9 +454,9 @@ backgroundColor: rgb(0, 174, 236)
 | `op` | string | 必填 | 见下表 |
 | `selector` | string | — | `html`/`items`/`attrs`/`query`/`count`/`click`/`fill`/`submit`/`styles` 用 |
 | `text` | string | — | `items`：只留文本含此串的行 |
-| `attr` | string | — | `query`：读这个属性 |
-| `prop` | string | — | `query`：读这个 DOM 属性 |
-| `value` | string | — | `fill`：要写入的值 |
+| `attr` | string | — | `query`：读这个属性；`setAttr` / `removeAttr`：要写/删的属性名 |
+| `prop` | string | — | `query`：读这个 DOM 属性；`setStyle`：要写的 CSS 属性（如 `color`） |
+| `value` | string | — | `fill` / `setText` / `setHtml` / `setAttr` / `setStyle`：要写入的值 |
 | `name` | string | — | `meta`：meta 的 name/property |
 | `store` | string | `local` | `storage`：`local` / `session` |
 | `key` | string | — | `storage`：有 key 读该键，没有列键名 |
@@ -467,7 +467,7 @@ backgroundColor: rgb(0, 174, 236)
 | `allowSensitive` | boolean | false | `cookies` / `storage` 必须 true |
 | `tabId` | number | 当前目标 | — |
 
-`op` 取值（19 个）：`items`、`attrs`、`query`、`count`、`text`、`title`、`url`、`html`、`links`、`click`、`fill`、`submit`、`cookies`、`storage`、`meta`、`scrollTo`、`scrollBy`、`elementAt`、`styles`。
+`op` 取值（25 个）：`items`、`attrs`、`query`、`count`、`text`、`title`、`url`、`html`、`links`、`click`、`fill`、`submit`、`cookies`、`storage`、`meta`、`scrollTo`、`scrollBy`、`elementAt`、`styles`；编辑类：`setText`、`setHtml`、`setAttr`、`removeAttr`、`setStyle`、`remove`。
 
 ```json
 {"op": "items", "selector": "li.result", "limit": 20}
@@ -495,6 +495,12 @@ backgroundColor: rgb(0, 174, 236)
 | `scrollTo` / `scrollBy` | `{x,y,scope,selector}` |
 | `elementAt` | `{element:{tag,role,name,selector,rect},ancestors:[…]}` |
 | `styles` | 同 `page.pixel`（`{props,rect,selector,visible,note}`） |
+| `setText` / `setHtml` | `{op,selector,before,changed}`（`setHtml` 另带 `chars`） |
+| `setAttr` / `setStyle` | `{op,selector,attr\|prop,before,value,changed}` |
+| `removeAttr` | `{op,selector,attr,before,removed,changed}` |
+| `remove` | `{op,selector,tag,removed,changed}` |
+
+编辑类 op（`setText`/`setHtml`/`setAttr`/`removeAttr`/`setStyle`/`remove`）在页面隔离世界里直接改 DOM，**不需要 debugger**；因此 DevTools 正开着也能用（`page.runJs` 在这种情况下会报 `DEBUGGER_ALREADY_ATTACHED`）。`page.query` 在协议里标成 write，按 `${clientId}:${tabId}` 串行。
 
 引擎：extension（`cookies` → debugger + `allowSensitive`）。
 

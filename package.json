@@ -1,6 +1,6 @@
 {
   "name": "dsh-browser-pilot",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Drive the browser the user already has open, from a DeepSeek Harness session: read the page, click by ref or selector, fill React-controlled inputs, wait for state, screenshot, and read cookies or run JavaScript behind explicit opt-ins. An MV3 extension talks to a loopback WebSocket server inside the plugin (127.0.0.1 only, token-gated, Origin-whitelisted); on Windows a UI Automation engine remains available as a capability subset. No remote debugging port, no browser restart, no build step for users: the shipped extension/ and lib/client.js are prebuilt.",
   "license": "MIT",
   "author": "xkzm123",
@@ -19,6 +19,9 @@
     "references",
     "cordis.patch.yml",
     "README.zh.md",
+    "README.ja.md",
+    "README.ru.md",
+    "docs",
     "LICENSE"
   ],
   "dsh": {
