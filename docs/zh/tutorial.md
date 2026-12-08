@@ -225,6 +225,8 @@ React 受控输入（GitHub 搜索框就是）不会丢值：`browser_type_text`
 | `browser_screenshot` / `browser_pixel` / `browser_element_at` | 截图、取样式、坐标反查元素 |
 | `browser_upload` | 给 file input 塞文件（白名单） |
 | `browser_run_js` | 跑 JS（需 `allowCdp`） |
+| `browser_fetch` | 从页面发一个请求（`world:"main"` 走页面主世界；`sameOriginOnly:true` 提前拒跨域） |
+| `browser_capture` | `start`/`read`/`stop`：不开 debugger 记录 fetch、XHR、WebSocket |
 | `browser_batch` | 一次调用跑多步 |
 | `browser_page_query {op:"cookies"\|"storage"}` | 读 cookie / 存储（需 `allowSensitive`） |
 
@@ -303,7 +305,7 @@ React 受控输入（GitHub 搜索框就是）不会丢值：`browser_type_text`
 ```bash
 npm run build        # src/ → extension/ 与 lib/client.js（esbuild，~50 ms）
 npm run build:check  # 只校验产物是否与源码一致，不改文件（npm run verify 会调它）
-npm test             # 165 个 node:test 单测 / mock 端到端
+npm test             # 204 个 node:test 单测 / mock 端到端
 npm run typecheck    # tsc --noEmit（checkJs + @types/chrome + @types/node）
 npm run lint         # Biome：lint + 格式（npm run lint:fix 自动修）
 npm run verify       # 构建新鲜度 + MV3 契约 + 方法表/错误码覆盖

@@ -1,124 +1,175 @@
 /**
- * `page.fetch` — send one HTTP request from the page's own origin.
+ * `page.fetch` — one HTTP request issued from the page's own context.
  *
- * Lives in the ISOLATED world on purpose. `page.runJs` needs `chrome.debugger`,
- * and a tab can carry exactly one debugger client: while the user has DevTools
- * open on that tab, every CDP-backed method fails with
- * `DEBUGGER_ALREADY_ATTACHED`. A content script does not need the debugger, so
- * this is the one request primitive that keeps working in that situation — and
- * because the parameters are structured rather than arbitrary JavaScript, it is
- * also the safer half of the same power.
+ * The function below is deliberately **self-contained**: no imports, no module
+ * constants, no helper functions. That is what lets the worker hand the very
+ * same function to `chrome.scripting.executeScript({ world: 'MAIN' })` — Chrome
+ * serialises it with `Function.prototype.toString()` and runs it inside the
+ * page's realm. Writing it as a normal module function with shared helpers
+ * would throw `ReferenceError` in the page, and writing two implementations
+ * would let the two worlds drift apart. There is one body, so `world:
+ * 'isolated'` and `world: 'main'` return byte-identical shapes.
  *
- * Semantics that matter:
- *   - same-origin requests carry the page's cookies (`credentials: 'include'`),
- *     which is why the call is marked `write: true` in the protocol table;
- *   - cross-origin works only when the target answers CORS, exactly like a
- *     request the page itself made;
- *   - the response body is capped by `bodyLimit` and the byte count is always
- *     reported, so a huge page cannot flood the caller's context.
+ * Differences that remain are environmental, not structural:
+ *   - the ISOLATED world's `fetch` is not subject to the page's `connect-src`,
+ *     and the page cannot wrap it;
+ *   - the MAIN world's `fetch` is the page's own function, so page interceptors
+ *     and `capture-main.js` see the request.
+ *
+ * Errors travel as `{ __error: { code, message, hint } }` — the same envelope
+ * `content/errors.js#fail` builds — because the catalogue itself is a module
+ * import the page realm cannot see. The caller fills `retryable` from
+ * `lib/protocol.js`, which stays the single source of truth for it.
  *
  * @module dsh-browser-pilot/extension/content/fetch
  */
 
-import { clamp } from './dom.js'
-import { fail } from './errors.js'
-
-/** Hard ceiling for the returned body, regardless of what the caller asks. */
-const MAX_BODY_CHARS = 200_000
-
-/** Default body budget: enough for a JSON API answer, small enough for a model. */
-const DEFAULT_BODY_CHARS = 20_000
-
-/** Default request budget, in milliseconds. */
-const DEFAULT_TIMEOUT_MS = 15_000
-
-/** Flatten a `Headers` instance into a plain serialisable object. */
-function headersToObject(headers) {
-  const out = {}
-  try {
-    headers.forEach((value, key) => {
-      out[String(key)] = String(value)
-    })
-  } catch {
-    /* a Headers implementation that refuses forEach is not worth failing over */
-  }
-  return out
-}
-
 /**
- * Send one request and describe its answer.
+ * Fetch one URL from whichever realm this function runs in.
  *
- * @param params - `{ url, method?, headers?, body?, credentials?, redirect?,
- *   noStore?, timeoutMs?, bodyLimit? }`.
- * @returns a JSON-serialisable summary, or `{ __error }`.
+ * @param input - `page.fetch` parameters (already validated server-side).
+ * @returns `{ url, finalUrl, method, status, …, body, bytes, via }` or
+ *          `{ __error: { code, message, hint } }`. Never throws.
  */
-export async function doFetch(params) {
-  const p = params || {}
+export async function pageFetch(input) {
+  const DEFAULT_BODY_LIMIT = 20_000
+  const MAX_BODY_LIMIT = 200_000
+  const DEFAULT_TIMEOUT_MS = 15_000
+  const MAX_TIMEOUT_MS = 120_000
+
+  // A cross-origin response without CORS headers is unreadable from a page
+  // realm, and this plugin does not bypass CORS. Say so instead of letting
+  // "Failed to fetch" reach the model as an unexplained network error.
+  const CORS_HINT =
+    'the target did not send CORS headers, so a page realm cannot read a cross-origin response (this plugin does no CORS bypass); ' +
+    'call a same-origin endpoint, or confirm the target answers with Access-Control-Allow-Origin'
+
+  const fail = (code, message, hint) => ({ __error: { code, message: String(message || code), hint: String(hint || '') } })
+  const bounded = (value, fallback, min, max) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback)
+
+  const p = input && typeof input === 'object' ? input : {}
+  const via = p.world === 'main' ? 'scripting-main' : 'content-script'
+
+  const rawUrl = typeof p.url === 'string' ? p.url.trim() : ''
+  if (rawUrl === '') return fail('BAD_REQUEST', 'page.fetch needs url', 'Pass an absolute URL, or a path relative to this page.')
   let target
   try {
-    target = new URL(String(p.url || ''), location.href).toString()
+    target = new URL(rawUrl, location.href)
   } catch {
+    return fail('BAD_REQUEST', `unparseable url: ${rawUrl.slice(0, 200)}`, 'Pass an absolute http(s) URL.')
+  }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    return fail('BAD_REQUEST', `${target.protocol} URLs are not fetchable`, 'Only http: and https: targets are fetched.')
+  }
+
+  const pageOrigin = location.origin
+  const crossOrigin = target.origin !== pageOrigin
+  if (p.sameOriginOnly === true && crossOrigin) {
     return fail(
       'BAD_REQUEST',
-      'page.fetch needs an absolute or same-origin url',
-      'Pass "/api/thing" or "https://host/api/thing".',
+      `sameOriginOnly refused ${target.href}`,
+      `its origin ${target.origin} is not this page (${pageOrigin}); the request was not sent`,
     )
   }
-  if (!/^https?:/i.test(target)) {
-    return fail('BAD_REQUEST', `${target} is not an http(s) request`, 'Only http:// and https:// can be fetched.')
+
+  const method = typeof p.method === 'string' && p.method !== '' ? p.method.toUpperCase() : 'GET'
+  /** @type {Record<string, string>} */
+  const headers = {}
+  if (p.headers && typeof p.headers === 'object' && !Array.isArray(p.headers)) {
+    for (const name of Object.keys(p.headers)) {
+      const value = p.headers[name]
+      if (value === undefined || value === null) continue
+      headers[name] = String(value)
+    }
+  }
+  const credentials = p.credentials === 'omit' ? 'omit' : 'include'
+  const noStore = p.noStore !== false
+  const redirect = p.redirect === 'manual' ? 'manual' : 'follow'
+  const bodyLimit = bounded(p.bodyLimit, DEFAULT_BODY_LIMIT, 0, MAX_BODY_LIMIT)
+  const timeoutMs = bounded(p.timeoutMs, DEFAULT_TIMEOUT_MS, 0, MAX_TIMEOUT_MS)
+  const sendsBody = method !== 'GET' && method !== 'HEAD' && p.body !== undefined && p.body !== null
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  let timer = null
+  let timedOut = false
+  if (controller && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
   }
 
-  const method = String(p.method || 'GET').toUpperCase()
-  const timeoutMs = clamp(p.timeoutMs, 0, 120_000, DEFAULT_TIMEOUT_MS)
-  const bodyLimit = clamp(p.bodyLimit, 0, MAX_BODY_CHARS, DEFAULT_BODY_CHARS)
-  const headers = p.headers && typeof p.headers === 'object' && !Array.isArray(p.headers) ? p.headers : undefined
-  const allowsBody = method !== 'GET' && method !== 'HEAD'
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  const startedAt = performance.now()
-
+  const startedAt = Date.now()
+  let response
   try {
-    const response = await fetch(target, {
+    response = await globalThis.fetch(target.href, {
       method,
       headers,
-      body: allowsBody && typeof p.body === 'string' ? p.body : undefined,
-      credentials: p.credentials === 'omit' ? 'omit' : 'include',
-      cache: p.noStore === false ? 'default' : 'no-store',
-      redirect: p.redirect === 'manual' ? 'manual' : 'follow',
-      signal: controller.signal,
+      body: sendsBody ? String(p.body) : undefined,
+      credentials,
+      cache: noStore ? 'no-store' : 'default',
+      redirect,
+      signal: controller ? controller.signal : undefined,
     })
-    let text = ''
-    try {
-      text = await response.text()
-    } catch {
-      text = ''
-    }
-    return {
-      url: response.url,
-      method,
-      status: response.status,
-      statusText: response.statusText,
-      ok: response.ok,
-      redirected: response.redirected,
-      ms: Math.round(performance.now() - startedAt),
-      bytes: text.length,
-      contentType: response.headers.get('content-type'),
-      headers: headersToObject(response.headers),
-      body: text.slice(0, bodyLimit),
-      truncated: text.length > bodyLimit,
-      via: 'scripting-isolated',
-    }
   } catch (e) {
-    const aborted = e && e.name === 'AbortError'
-    if (aborted) {
-      return fail('TIMEOUT', `page.fetch exceeded ${timeoutMs} ms`, 'Raise timeoutMs, or fetch a cheaper URL.')
-    }
+    if (timer) clearTimeout(timer)
+    const message = String((e && e.message) || e || 'fetch failed')
+    if (timedOut) return fail('TIMEOUT', `page.fetch timed out after ${timeoutMs} ms`, 'Raise timeoutMs, or fetch a faster endpoint.')
     return fail(
       'INTERNAL',
-      `page.fetch failed: ${String((e && e.message) || e)}`,
-      'A cross-origin target needs CORS headers; a same-origin URL always works. Check the URL, then retry.',
+      `${method} ${target.href} failed: ${message}`,
+      crossOrigin ? CORS_HINT : 'the request never produced a response; check the URL, the method, and any connect-src CSP on the page',
     )
-  } finally {
-    clearTimeout(timer)
   }
+
+  let text = ''
+  let readError = ''
+  try {
+    text = await response.text()
+  } catch (e) {
+    readError = String((e && e.message) || e || 'body could not be read')
+  }
+  if (timer) clearTimeout(timer)
+
+  const outHeaders = {}
+  try {
+    response.headers.forEach((value, name) => {
+      outHeaders[String(name).toLowerCase()] = String(value)
+    })
+  } catch {
+    /* an opaque response has no readable headers; the body is empty too */
+  }
+
+  const chars = text.length
+  const body = chars > bodyLimit ? text.slice(0, bodyLimit) : text
+  // `text.length` counts UTF-16 code units, so "你好" read as 2 while eight bytes
+  // crossed the wire. byteLength is the number a caller can trust.
+  const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(body).byteLength : body.length
+
+  const result = {
+    url: target.href,
+    finalUrl: String(response.url || target.href),
+    method,
+    status: Number(response.status) || 0,
+    statusText: String(response.statusText || ''),
+    ok: response.ok === true,
+    redirected: response.redirected === true,
+    type: String(response.type || ''),
+    headers: outHeaders,
+    body,
+    chars,
+    bytes,
+    truncated: chars > bodyLimit,
+    bodyLimit,
+    elapsedMs: Date.now() - startedAt,
+    credentials,
+    noStore,
+    redirect,
+    crossOrigin,
+    via,
+  }
+  if (readError !== '') result.note = `response body could not be read: ${readError}`
+  return result
 }
+
+export default { pageFetch }

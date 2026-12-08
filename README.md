@@ -14,7 +14,7 @@
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#开发)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#它怎么工作)
 [![Chrome 116+](https://img.shields.io/badge/Chrome-%E2%89%A5%20116-4285F4.svg)](#已知边界)
-[![Tests](https://img.shields.io/badge/tests-165%20unit%20%C2%B7%208%20E2E-brightgreen)](#开发)
+[![Tests](https://img.shields.io/badge/tests-204%20unit%20%C2%B7%208%20E2E-brightgreen)](#开发)
 [![Stars](https://img.shields.io/github/stars/xkzm123/dsh-browser-pilot?style=social)](https://github.com/xkzm123/dsh-browser-pilot)
 
 </div>
@@ -125,8 +125,8 @@ Agent  browser_use        → 目标：你正在看的那一页
 | `browser_screenshot` | 把视口或整页存成 PNG/JPEG，最长边自动降采样到合理尺寸。                                          | `fullPage` 需要 debugger |
 | `browser_run_js`     | 通过 CDP 在页面里执行 JS 并返回值（超长截断、带异常信息）。                                       | debugger + `allowCdp` |
 | `browser_batch`      | 一次往返跑多步；任何协议方法都能用，包括 `page.consoleErrors` / `page.networkErrors`。            | 取决于步骤 |
-| `browser_fetch`      | 从页面自己的 origin 发一个结构化请求（带页面 Cookie，回 status/头/正文摘要）。走内容脚本，**DevTools 开着也能发**。 | — |
-| `browser_capture`    | 主世界采集器抓 `fetch`/XHR/WebSocket：`start` 装钩子、`read` 取记录、`stop` 暂停。同样不碰 debugger。 | — |
+| `browser_fetch`      | 从页面发一个请求：`world:"isolated"`（默认）走内容脚本，不受页面 `connect-src` 限制、**DevTools 开着也能发**；`world:"main"` 用页面自己的 `fetch` 发，页面拦截器和 `browser_capture` 都看得见。`sameOriginOnly:true` 在发出前拒掉跨域目标。 | — |
+| `browser_capture`    | 主世界采集器抓 `fetch`/XHR/WebSocket：`start` 装钩子、`read` 取记录、`stop` 暂停。worker 被回收后 `read` 会从页面环形缓冲兜底，不会误报空采集。同样不碰 debugger。 | — |
 
 > `page.cookies`、`page.storage`、`page.consoleErrors`、`page.networkErrors` 是协议方法但没有独立工具——
 > 用 `browser_batch` 调，涉及凭证时带 `allowSensitive: true`。
@@ -163,7 +163,7 @@ flowchart LR
 - **扩展主动外连。** 服务端只监听 `127.0.0.1`，扩展带 64 位 hex token 和 `chrome-extension://` 白名单 origin 连上来。没有 `--remote-debugging-port`，不重启浏览器，也不在 `0.0.0.0` 上开端口。
 - **DOM 操作不需要 debugger。** 读、点、输入、截图和编辑类操作走 `chrome.tabs` + `chrome.scripting`；`chrome.debugger` 只在真正需要 CDP 的方法上懒附着，空闲 30 秒自动释放（长挂模式除外）。
 - **ref 不碰页面 DOM。** `browser_snapshot` 的 ref 只存在隔离世界的内存 Map 里——不写 `data-*`、不加 class，MutationObserver 和框架 diff 都看不见。
-- **发包与抓包不占 debugger。** `browser_fetch` 在内容脚本里发请求（同源自动带页面 Cookie），`browser_capture` 用 MAIN world 采集器 hook `fetch` / XHR / WebSocket，再经 `postMessage` 桥转给 worker。两条路都不碰 `chrome.debugger`，所以你开着 F12 调试时它们照样能用。
+- **发包与抓包不占 debugger。** `browser_fetch` 在内容脚本里发请求（同源自动带页面 Cookie），`browser_capture` 用 MAIN world 采集器 hook `fetch` / XHR / WebSocket，再经 `document` 上的 `CustomEvent`（`__dsh_cap_event__`）桥转给 worker——宿主页面自己的 `message` 监听看不到扩展流量。两条路都不碰 `chrome.debugger`，所以你开着 F12 调试时它们照样能用。
 - **UI Automation 是可选项。** 仅 Windows、只有能力子集，而且现在是常驻 PowerShell JSON-RPC 宿主，不再每次调用冷启动。
 
 ## 安全模型
@@ -173,7 +173,7 @@ flowchart LR
 | 网络             | 只走回环。token 存在 `~/.dsh/browser-pilot/ws-token`（`0600`），绝不进 URL；握手限时 3 秒。                         |
 | Origin           | `Host` 必须是 `127.0.0.1:<port>`（防 DNS rebinding），`Origin` 必须是白名单里的扩展 ID。                            |
 | 任意 JS          | `page.runJs` 每次都要 `allowCdp: true` **并且**要有 debugger 权限；每次拒绝都写审计。                              |
-| 发包             | `page.fetch` 按写操作记：同源请求带页面 Cookie，跨域受 CORS 约束；响应正文默认截断到 2 万字符（上限 20 万），状态码与大小进审计。 |
+| 发包             | `page.fetch` 同源请求带页面 Cookie，跨域受 CORS 约束且**不做 CORS 绕过**；`sameOriginOnly` 可在发出前拒绝跨域目标；正文默认截断 2 万字符（上限 20 万），`bytes` 按真实 UTF-8 计。 |
 | 凭证             | cookie / storage 每次都要 `allowSensitive: true`；审计日志只记数量，不落值。                                       |
 | 文件             | 上传必须落在 `uploadRoots` 内；`.ssh`、`.dsh`、`AppData` 等敏感目录和 `.pem`、`.key` 等后缀，即使在白名单内也拒绝。 |
 | 破坏性操作       | 关掉窗口最后一个标签页需要 `allowClose: true`；没有任何工具会关掉整个浏览器。                                       |
@@ -183,16 +183,18 @@ flowchart LR
 ## 已知边界
 
 - **只支持 `http(s)`。** `chrome://`、`edge://`、扩展商店页、Web Store 都注入不进去。
-- **一个标签页只能有一个 debugger。** DevTools 或别的扩展已经附着在该标签页时，走 CDP 的方法（`runJs`、`screenshot`、`cookies`、`upload`、`consoleErrors`、`networkErrors`）会报 `DEBUGGER_ALREADY_ATTACHED`；而**不依赖 debugger 的那一半照常工作**：`page.query` 的读写、`page.fetch`、`page.captureStart/Read/Stop` 都不受影响。
+- **一个标签页只能有一个 debugger。** DevTools 或别的扩展已经附着在该标签页时，走 CDP 的方法（`runJs`、`screenshot`、`cookies`、`upload`、`consoleErrors`、`networkErrors`）会报 `DEBUGGER_ALREADY_ATTACHED`；而**不依赖 debugger 的那一半照常工作**：`page.query` 的读写、`page.fetch`、`page.capture {action:"start"|"read"|"stop"}` 都不受影响。
 - **UI Automation 回退是能力子集**（仅 Windows）：没有 DOM、没有 cookie、没有 JS。
 - **不做请求拦截或响应 mock。** 它是驱动浏览器，不是模拟浏览器。
+- **不做 CORS 绕过。** 跨域响应没有 `Access-Control-Allow-Origin` 时页面上下文就是读不到；`browser_fetch` 会在 `hint` 里说明这一点而不是当成网络错误，`sameOriginOnly: true` 会提前拒掉这种目标。
+- **页面停在断点上时渲染线程是挂起的。** 这时 `browser_fetch` 既发不出也等不到请求，`browser_capture` 也不会出现新条目——恢复执行（F8）后重试；读取已记录条目的 `read` 照常可用。
 - **扩展是解压缩安装的。** 更新包之后要去 `edge://extensions` 重新加载一次。
 
 ## 开发
 
 ```bash
 npm run build        # src/ → extension/ + lib/client.js（esbuild，约 50 ms）
-npm test             # 165 个单测 / mock 端到端（node:test）
+npm test             # 204 个单测 / mock 端到端（node:test）
 npm run typecheck    # tsc --noEmit（checkJs + @types/chrome、@types/node、@types/react）
 npm run lint         # Biome lint + 格式
 npm run verify       # 产物新鲜度 + MV3 契约 + 方法表/错误码覆盖

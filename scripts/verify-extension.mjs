@@ -20,6 +20,10 @@
  *   6. no eval / new Function / string timer / remote script / inline handler
  *   7. `ref` bookkeeping never writes to the page DOM
  *   8. the popup still reports the debugger grant outcome
+ *   9. the capture bridge crosses worlds with a `CustomEvent`, never
+ *      `window.postMessage`, and the shipped collector is a classic script
+ *  10. the non-CDP paths (`page.fetch`, `page.capture`) never touch
+ *      `chrome.debugger`
  *
  * Exit 0 prints `verify-extension: OK (N checks)`; exit 1 lists every failure.
  * The manifest `key` placeholder is a WARN, not a failure: a human generates the
@@ -171,7 +175,14 @@ check('manifest key is present', () => {
 })
 
 check('referenced files exist', () => {
-  const required = ['background.js', 'content/dom-actions.js', 'popup/popup.html', 'popup/popup.js', 'popup/popup.css']
+  const required = [
+    'background.js',
+    'content/dom-actions.js',
+    'content/capture-main.js',
+    'popup/popup.html',
+    'popup/popup.js',
+    'popup/popup.css',
+  ]
   const missing = required.filter((rel) => !existsSync(join(EXT, rel)))
   assert(missing.length === 0, `missing files: ${missing.join(', ')}`)
 })
@@ -233,6 +244,30 @@ check('every error code used is in the protocol catalogue', () => {
   assert(used.size > 0, 'no bridgeError/fail call with a literal code was found')
   const unknown = [...used].filter((code) => !Object.hasOwn(protocol.ERROR_CODES, code))
   assert(unknown.length === 0, `codes outside lib/protocol.js ERROR_CODES: ${unknown.join(', ')}`)
+})
+
+check('the capture bridge crosses worlds with a CustomEvent, not window.postMessage', () => {
+  const collector = sourceText.get(join(SRC_EXT, 'content', 'capture-main.js')) || ''
+  const isolated = sourceText.get(join(SRC_EXT, 'content', 'main.js')) || ''
+  assert(/document\.dispatchEvent\(\s*new CustomEvent/.test(collector), 'capture-main.js must dispatch a CustomEvent on document')
+  assert(!/window\.postMessage\s*\(/.test(collector), 'capture-main.js must not use window.postMessage')
+  assert(isolated.includes('CAP_EVENT'), 'content/main.js must subscribe to the capture event')
+  assert(!/window\.postMessage\s*\(/.test(isolated), 'content/main.js must not use window.postMessage')
+})
+
+check('the non-CDP paths never touch chrome.debugger', () => {
+  // capture and fetch are the "no debugger attached" alternatives to the CDP
+  // buffers; the moment either imports the debugger, DevTools ownership of a tab
+  // becomes a precondition for a plain request. Comments may name it — the
+  // modules explain what they deliberately avoid — so strip them first.
+  const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const offenders = []
+  for (const rel of ['capture.js', 'page.js', 'content/fetch.js', 'content/capture-main.js', 'handlers/capture.js']) {
+    const text = sourceText.get(join(SRC_EXT, rel))
+    if (text === undefined) continue
+    if (/chrome\.debugger/.test(stripComments(text))) offenders.push(rel)
+  }
+  assert(offenders.length === 0, `chrome.debugger referenced in ${offenders.join(', ')}`)
 })
 
 check('ref bookkeeping never writes to the page DOM', () => {

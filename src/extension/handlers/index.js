@@ -26,8 +26,8 @@ export const HANDLERS = {
   ...readingHandlers,
   ...actingHandlers,
   ...batchHandlers,
+  ...captureHandlers,
   ...sensitiveHandlers,
   ...mediaHandlers,
-  ...captureHandlers,
   ...debuggerHandlers,
 }

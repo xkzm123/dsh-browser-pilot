@@ -132,7 +132,7 @@ describe('apply', () => {
 
     const { ctx, registry, effects } = makeCtx()
     await apply(ctx, { engine: 'extension', wsPort: PORT, timeoutMs: 5000 })
-    assert.equal(registry.size, 22)
+    assert.equal(registry.size, 24)
     assert.equal(await waitListening(PORT), true, 'the server should accept a connection')
 
     // Teardown is what a remount calls.
@@ -153,7 +153,7 @@ describe('apply', () => {
   it('keeps the control socket open under engine uia', async () => {
     const { ctx, registry, effects } = makeCtx()
     await apply(ctx, { engine: 'uia', wsPort: PORT, timeoutMs: 5000 })
-    assert.equal(registry.size, 22)
+    assert.equal(registry.size, 24)
     // The server is the settings page's control surface: pairing, rotation and
     // engine switching must work even when the tools route to UIA.
     assert.equal(await waitListening(PORT), true, 'the control socket should listen under uia')

@@ -16,7 +16,7 @@ No second browser. No debug port. No "log in again".
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#development)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#how-it-works)
 [![Chrome 116+](https://img.shields.io/badge/Chrome-%E2%89%A5%20116-4285F4.svg)](#known-limits)
-[![Tests](https://img.shields.io/badge/tests-165%20unit%20%C2%B7%208%20E2E-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-204%20unit%20%C2%B7%208%20E2E-brightgreen)](#development)
 [![Stars](https://img.shields.io/github/stars/xkzm123/dsh-browser-pilot?style=social)](https://github.com/xkzm123/dsh-browser-pilot)
 
 </div>
@@ -140,8 +140,8 @@ permission. `browser_page_query` appears twice on purpose — it is one tool wit
 | `browser_screenshot` | Save the viewport or the full page as PNG/JPEG, downscaled to a sane longest edge.                                  | debugger for `fullPage` |
 | `browser_run_js`     | Evaluate JavaScript in the page through CDP and return its value (truncated, with exception details).                | debugger + `allowCdp` |
 | `browser_batch`      | Run many steps in one round trip; any protocol method works, including `page.consoleErrors` / `page.networkErrors`.  | inherits from the steps |
-| `browser_fetch`      | Send one structured HTTP request from the page's own origin (cookies included) and return status, headers and a body preview. Content-script channel: **works while DevTools is open**. | — |
-| `browser_capture`    | MAIN-world collector for fetch / XHR / WebSocket: `start`, `read`, `stop`. No debugger involved.                        | — |
+| `browser_fetch`      | Send one request from the page: `world:"isolated"` (default) runs in the content script — no page `connect-src` limit, **works while DevTools owns the tab**; `world:"main"` uses the page's own `fetch`, so page interceptors and `browser_capture` see it. `sameOriginOnly:true` refuses a cross-origin target before anything is sent. | — |
+| `browser_capture`    | MAIN-world collector for fetch / XHR / WebSocket: `start`, `read`, `stop`. A read falls back to the page's own ring after a worker restart, so it never reports an empty capture. | — |
 
 > `page.cookies`, `page.storage`, `page.consoleErrors` and `page.networkErrors` are protocol methods without a
 > dedicated tool — reach them through `browser_batch`, with `allowSensitive: true` where credentials are involved.
@@ -158,6 +158,8 @@ The agent does not need a DevTools window; it needs the same verbs. This is wher
 | run a snippet                    | Console         | `browser_run_js` (`allowCdp`)                                                           |
 | read console errors              | Console         | `browser_batch` → `page.consoleErrors`                                                  |
 | see failed requests              | Network         | `browser_batch` → `page.networkErrors`                                                  |
+| send a request from the page     | Network → "Copy as fetch" | `browser_fetch` (`world:"main"` puts it in the page's own context)               |
+| watch a request and its response | Network → Fetch/XHR | `browser_capture {action:"start"}` → drive the page → `{action:"read"}`              |
 | read cookies / `localStorage`    | Application     | `browser_batch` → `page.cookies` / `page.storage` (`allowSensitive`)                     |
 | inspect the element under the cursor | Elements picker | `browser_element_at {x, y}`                                                        |
 | take a screenshot                 | —               | `browser_screenshot`, `browser_pixel`                                                   |
@@ -180,6 +182,10 @@ flowchart LR
   30 s idle unless held.
 - **Refs never touch the page.** `browser_snapshot` refs live in an in-memory map in the isolated world — no
   `data-*`, no class, no marker a MutationObserver or a framework diff could see.
+- **Network work needs no debugger.** `browser_fetch` sends from the content script (page cookies included) and
+  `browser_capture` hooks `fetch` / XHR / WebSocket in the page's MAIN world, relaying entries through a
+  `CustomEvent` on `document` — never `window.postMessage`, so a page's own `message` listeners stay untouched.
+  Neither path touches `chrome.debugger`, which is why both keep working with F12 open.
 - **The UI Automation engine is optional.** Windows-only, no DOM/cookies/JS, and now a persistent PowerShell
   JSON-RPC host instead of a cold start per call.
 
@@ -190,6 +196,7 @@ flowchart LR
 | Network               | Loopback only. Token in `~/.dsh/browser-pilot/ws-token` (`0600`), never in a URL. Handshake within 3 s.           |
 | Origins               | `Host` must be `127.0.0.1:<port>` (DNS-rebinding guard) and `Origin` must be an allowlisted extension id.          |
 | Arbitrary JavaScript  | `page.runJs` requires `allowCdp: true` per call **and** the debugger permission; every refusal is audited.         |
+| Network requests      | `page.fetch` sends same-origin with the page cookies; cross-origin stays bounded by CORS and is never bypassed. `sameOriginOnly` refuses a cross-origin target up front; bodies are capped at 20 000 chars (200 000 max) and `bytes` counts real UTF-8. |
 | Credentials           | Cookies / storage need `allowSensitive: true` per call; results are counted, not dumped, in the audit log.         |
 | Files                 | Uploads must sit inside `uploadRoots`; sensitive directories (`.ssh`, `.dsh`, `AppData`…) and credential extensions (`.pem`, `.key`) are refused even inside a root. |
 | Destructive actions   | Closing the last tab of a window needs `allowClose: true`; no tool closes the browser.                             |
@@ -203,6 +210,12 @@ flowchart LR
   (`runJs`, `cookies`, `upload`, `consoleErrors`, `networkErrors`) fail with `DEBUGGER_ALREADY_ATTACHED`. Close DevTools
   on that tab — or use the edit ops, which do not need it.
 - **The UI Automation fallback is a capability subset** (Windows): no DOM, no cookies, no JavaScript.
+- **No CORS bypass.** A cross-origin response without `Access-Control-Allow-Origin` cannot be read from a page realm;
+  `browser_fetch` names that in its hint instead of reporting a generic network error, and `sameOriginOnly: true`
+  refuses the target before a byte is sent.
+- **A paused breakpoint freezes the page.** While the renderer sits on a breakpoint, `browser_fetch` can neither send
+  nor resolve a request and `browser_capture` records nothing new: resume (F8) and retry. Reading entries that were
+  already recorded still works.
 - **No request interception or response mocking.** This drives a browser, it does not emulate one.
 - **The extension is unpacked.** After updating the package, reload it in `edge://extensions`.
 
@@ -210,7 +223,7 @@ flowchart LR
 
 ```bash
 npm run build        # src/ → extension/ + lib/client.js (esbuild, ~50 ms)
-npm test             # 165 unit / mock end-to-end tests (node:test)
+npm test             # 204 unit / mock end-to-end tests (node:test)
 npm run typecheck    # tsc --noEmit (checkJs + @types/chrome, @types/node, @types/react)
 npm run lint         # Biome lint + format
 npm run verify       # artifact freshness + MV3 contract + method/error-code coverage

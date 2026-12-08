@@ -12,7 +12,7 @@ import { batch } from './batch.js'
 import { MAX_HTML_CHARS, MAX_TEXT_CHARS } from './constants.js'
 import { accessibleName, clamp, cssPath, deepQueryAll, roleOf, round, selectorIsValid, snapshot } from './dom.js'
 import { CLOSED_SHADOW_HINT, fail } from './errors.js'
-import { doFetch } from './fetch.js'
+import { pageFetch } from './fetch.js'
 import { queryOp, readStorage } from './query.js'
 import { waitFor } from './wait.js'
 export const HANDLERS = {
@@ -80,9 +80,18 @@ export const HANDLERS = {
   'page.snapshot': (params) => snapshot(params),
   'page.query': (params) => queryOp(params),
   'page.meta': (params) => queryOp({ ...(params || {}), op: 'meta' }),
+  // `pageFetch` answers `{__error}` with a bare code; `fail` re-derives
+  // `retryable` from the catalogue, which the page function cannot import.
+  'page.fetch': async (params) => {
+    const result = await pageFetch(params)
+    if (result && result.__error) {
+      const body = result.__error
+      return fail(body.code, body.message, body.hint)
+    }
+    return result
+  },
   'page.storage': (params) => readStorage(params),
   'page.click': (params) => click(params),
-  'page.fetch': (params) => doFetch(params),
   'page.type': (params) => typeInto(params),
   'page.pressKey': (params) => pressKey(params),
   'page.scroll': (params) => scrollToOrBy(params),

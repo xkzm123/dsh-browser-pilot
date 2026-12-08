@@ -53,7 +53,16 @@ export function setLastError(message) {
   state.lastError = String(message || '')
 }
 
-export async function connect(reason) {
+/**
+ * Open the one socket, unless one is already opening or open.
+ *
+ * @param _reason - why the caller connected ('boot', 'watchdog', 'permissions',
+ *   'popup', …). Informational only: every caller wants the same effect, and the
+ *   failure paths below already name their own cause. The underscore keeps the
+ *   argument at the call sites, where it documents intent, while
+ *   `noUnusedParameters` stays on.
+ */
+export async function connect(_reason) {
   // Re-entrancy: the backoff timer, the watchdog alarm and a popup click can all
   // fire in the same tick, and two sockets would fight over one pairing.
   if (state.connecting) return

@@ -10,7 +10,7 @@
  * @module dsh-browser-pilot/extension/lifecycle
  */
 
-import { recordCapture } from './capture.js'
+import { appendCapture } from './capture.js'
 import { clearIdle, describeRemoteObject, ensureBuffers, normalizeTimestamp, pushRing } from './cdp.js'
 import { BUFFER_LIMIT, WATCHDOG_ALARM } from './config.js'
 import { handlePopupMessage } from './popup.js'
@@ -166,7 +166,6 @@ export function registerListeners() {
     state.consoleBuf.delete(tabId)
     state.netBuf.delete(tabId)
     state.captureBuf.delete(tabId)
-    state.captureStartedAt.delete(tabId)
     sendEvent('tab.closed', {
       tabId,
       windowId: removeInfo ? removeInfo.windowId : null,
@@ -185,10 +184,12 @@ export function registerListeners() {
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== 'object' || typeof message.type !== 'string') return false
-    // The MAIN-world collector relays each entry through the ISOLATED script;
-    // `sender.tab.id` is the only trustworthy tab attribution here.
-    if (message.type === 'dsh.cap') {
-      recordCapture(_sender && _sender.tab ? _sender.tab.id : undefined, message.entry)
+    // Capture entries arrive from the ISOLATED bridge on every captured
+    // request; answering them would cost a round trip per request and the
+    // sender never reads the reply. `sender.tab` is the tab the content script
+    // runs in, which is the key the read uses.
+    if (message.type === 'cap') {
+      appendCapture(_sender && _sender.tab ? _sender.tab.id : null, message.entry)
       return false
     }
     handlePopupMessage(message).then(sendResponse, (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }))

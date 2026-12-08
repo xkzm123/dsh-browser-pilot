@@ -2,8 +2,8 @@
 
 两层接口，一份源码：
 
-- **工具层**：22 个 `browser_*` 工具，agent 直接调用。参数由宿主按 `lib/tools.js` 声明校验。
-- **RPC 层**：`lib/protocol.js` 的方法表（37 个），工具覆盖不到的部分通过 `browser_batch` 的 `steps` 调用。
+- **工具层**：24 个 `browser_*` 工具，agent 直接调用。参数由宿主按 `lib/tools.js` 声明校验。
+- **RPC 层**：`lib/protocol.js` 的方法表（35 个），工具覆盖不到的部分通过 `browser_batch` 的 `steps` 调用。
 
 引擎列的含义：
 
@@ -506,6 +506,82 @@ backgroundColor: rgb(0, 174, 236)
 
 ---
 
+### `browser_fetch`
+
+从页面上下文发一个 HTTP 请求，返回状态码、响应头和截断后的正文。默认走 content script（隔离世界），所以 **DevTools 正占着标签页也能用**——`page.runJs` 在这种情况下会报 `DEBUGGER_ALREADY_ATTACHED`，它不会。同源请求默认带页面 cookie；跨域目标需要对方给 CORS 头（本插件不做 CORS 绕过）。
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `url` | string | 必填 | 绝对 URL，或相对当前页的路径（如 `/api/items`） |
+| `method` | string | GET | GET / HEAD / POST / PUT / PATCH / DELETE / OPTIONS |
+| `headers` | object | — | 扁平对象，如 `{"X-Trace":"abc"}`；值统一转字符串 |
+| `body` | string | — | GET / HEAD 下忽略 |
+| `credentials` | string | include | `include` 带页面 cookie，`omit` 不带 |
+| `noStore` | boolean | true | `true` → `cache:"no-store"`；`false` 允许走 HTTP 缓存 |
+| `redirect` | string | follow | `follow` 或 `manual` |
+| `timeoutMs` | number | 15000 | 1–120000；到点 abort，返回 `TIMEOUT` |
+| `bodyLimit` | number | 20000 | 0–200000 字符，超出截断并标 `truncated` |
+| `world` | string | isolated | `isolated` 在 content script 里发；`main` 在页面主世界里发 |
+| `sameOriginOnly` | boolean | false | `true` 时目标与 `location.origin` 不同源就直接 `BAD_REQUEST`，一个字节都不发 |
+| `tabId` | number | 当前目标 | — |
+
+两个世界，一份实现：
+
+- `world:"isolated"`（默认）：`fetch` 在隔离世界执行，不受页面 CSP `connect-src` 限制，页面也包不到它；返回 `via:"content-script"`。DevTools 的 Network 面板照样记录这个请求。
+- `world:"main"`：扩展用 `chrome.scripting.executeScript({target,world:"MAIN",func,args})` 把**同一个函数体**（`src/extension/content/fetch.js`）注入页面主世界，调用页面自己的 `window.fetch`；返回 `via:"scripting-main"`。页面自己的拦截器、以及 `browser_capture` 的 MAIN 世界采集器都能看到它，DevTools 也按页面原生上下文归类。
+
+除 `via` 的取值外，两种世界的返回字段与取值完全一致（`url`、`finalUrl`、`status`、`ok`、`headers`、`body`、`chars`、`bytes`、`truncated`、`elapsedMs`…）。`bytes` 是正文真实的 UTF-8 字节数（`TextEncoder().encode(text).byteLength`），不是 `String.length`。
+
+```json
+{"url": "/api/items", "world": "main", "sameOriginOnly": true, "bodyLimit": 4000}
+```
+
+返回（文本）：
+
+```text
+GET https://example.test/api/items → 200 OK · 17 B · 7 ms · via scripting-main
+content-type: application/json
+---
+{"hello":"world"}
+```
+
+边界：
+
+- **跨域没 CORS 头就是读不到。** 页面上下文里，没有 CORS 头的跨域响应不可读；`browser_fetch` 会在 `hint` 里说明「目标接口未开启 CORS，页面上下文无法读取无 CORS 头的跨域响应（本插件不做 CORS 绕过）；请使用同源接口或确认目标支持 CORS」，而不是当成普通网络错误。想提前避免就带 `sameOriginOnly:true`。
+- **页面停在断点上时渲染线程挂起。** 断点暂停期间请求既发不出也 resolve 不了；恢复执行（F8）后重试。
+- 非 2xx **不算错误**：`status` / `ok` 就是数据；只有传输层失败才返回 `INTERNAL` 或 `TIMEOUT`。
+
+引擎：extension（不需要 debugger）。
+
+---
+
+### `browser_capture`
+
+不开 debugger 看页面流量：一个 MAIN 世界采集器包住页面的 `fetch`、`XMLHttpRequest` 和 `WebSocket`，把每一次调用记进页面里的环形缓冲（`window.__DSH_CAP.entries`，深 500 条）。
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `action` | string | 必填 | `start` / `read` / `stop` |
+| `since` | number | 0 | `read` 用：只取 `ts >= since` 的条目（毫秒时间戳） |
+| `limit` | number | 100 | `read` 用：最新 N 条，1–1500 |
+| `tabId` | number | 当前目标 | — |
+
+- `start`：注入 `content/capture-main.js`（`world:"MAIN"`）并清空环形缓冲；重复 `start` = 重新开始。
+- `read`：`{entries,count,total,tabId,since,limit,source,note?}`。`source` 是 `worker`（worker 内存镜像）或 `page`（兜底读页面缓冲）。
+- `stop`：暂停记录，已记录的条目保留（`buffered` 是镜像里的条数）。
+
+**Service Worker 休眠也不丢数据。** MV3 空闲约 30 s 会回收 worker，内存镜像随之消失；`read` 发现镜像为空时，会用 `chrome.scripting.executeScript({world:"MAIN"})` 读 `window.__DSH_CAP.entries`，逐条 `sanitize()` 后按 `since` / `limit` 返回，并回填镜像（`source:"page"`）。页面注入不进去（导航中、受限页）时优雅降级为空列表，不抛错。
+
+条目形状（`kind` = `fetch` / `xhr` / `ws`）：`{ts, kind, event?, method?, url?, status?, statusText?, ok?, responseType?, durationMs?, bytes?, requestBody?, preview?, error?}`。页面世界传来的数据一律不可信：未知字段丢弃、字符串按上限裁剪、`ts` 一律是数字；单条 preview 上限 2000 字符。
+
+**跨世界用 `CustomEvent`，不是 `window.postMessage`。** 采集器在 `document` 上派发 `__dsh_cap_event__`（`detail` 是条目），隔离世界的 `content/main.js` 监听后转给 worker——宿主页面自己的 `message` 监听器永远看不到扩展流量。
+
+边界：页面命中断点暂停时渲染线程挂起，采集器不会记录新条目；`read` 仍能读到已记录的部分。
+
+引擎：extension（不需要 debugger）。
+
+---
+
 ### `browser_batch`
 
 一次往返跑多个步骤，返回每一步的结果。`steps` 是 **JSON 字符串**：`[{"method":"page.click","params":{…}}, …]`。任意协议方法都能当步骤——`tabs.goBack`、`page.upload`、`page.cookies`、`page.runJs`、`debugger.attach` 都行，因为步骤在 service worker 里执行，不只在页面里。读操作并行、同标签页写操作由服务端串行化；默认第一步失败就停。
@@ -750,6 +826,8 @@ ok   [3] 8ms page.pressKey
 | `page.navigate` | `url`*、`waitUntil`、`timeoutMs` | `{tabId,url,title,readyState,waited}` |
 | `page.batch` | `steps`*、`stopOnError` | `{steps:[…]}` |
 | `page.runJs` | `code`*、`timeoutMs` | `{value,type,truncated,bytes,json,exception,note}` |
+| `page.fetch` | `url`*、`method`、`headers`、`body`、`credentials`、`noStore`、`redirect`、`timeoutMs`、`bodyLimit`、`world`、`sameOriginOnly` | `{url,finalUrl,method,status,statusText,ok,redirected,type,headers,body,chars,bytes,truncated,bodyLimit,elapsedMs,credentials,noStore,redirect,crossOrigin,via,note?}` |
+| `page.capture` | `action`*、`since`、`limit` | `start` → `{tabId,started,paused,limit,note}`；`read` → `{entries,count,total,tabId,since,limit,source,note?}`；`stop` → `{tabId,stopped,paused,buffered,total}` |
 
 ---
 

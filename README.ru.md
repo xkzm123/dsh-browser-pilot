@@ -14,7 +14,7 @@
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#разработка)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#как-это-работает)
 [![Chrome 116+](https://img.shields.io/badge/Chrome-%E2%89%A5%20116-4285F4.svg)](#известные-ограничения)
-[![Tests](https://img.shields.io/badge/tests-165%20unit%20%C2%B7%208%20E2E-brightgreen)](#разработка)
+[![Tests](https://img.shields.io/badge/tests-204%20unit%20%C2%B7%208%20E2E-brightgreen)](#разработка)
 [![Stars](https://img.shields.io/github/stars/xkzm123/dsh-browser-pilot?style=social)](https://github.com/xkzm123/dsh-browser-pilot)
 
 </div>
@@ -186,7 +186,7 @@ flowchart LR
 
 ```bash
 npm run build        # src/ → extension/ + lib/client.js (esbuild, ~50 мс)
-npm test             # 165 юнит- и mock-тестов (node:test)
+npm test             # 204 юнит- и mock-тестов (node:test)
 npm run typecheck    # tsc --noEmit (checkJs + @types/chrome, @types/node, @types/react)
 npm run lint         # Biome lint + форматирование
 npm run verify       # свежесть артефактов + контракт MV3 + покрытие методов и кодов ошибок

@@ -72,6 +72,8 @@ describe('protocol constants', () => {
       'page.storage',
       'page.screenshot',
       'page.pixel',
+      'page.fetch',
+      'page.capture',
       'page.runJs',
       'page.consoleErrors',
       'page.networkErrors',
@@ -116,6 +118,22 @@ describe('validateParams', () => {
   it('checks array element types', () => {
     assert.match(validateParams('page.upload', { files: [1] }).join(' '), /array of strings/)
     assert.deepEqual(validateParams('page.upload', { files: ['C:/tmp/a.txt'] }), [])
+  })
+
+  it('validates the page.fetch realm and target guard', () => {
+    assert.deepEqual(validateParams('page.fetch', { url: '/api/items' }), [])
+    assert.deepEqual(validateParams('page.fetch', { url: '/api/items', world: 'main', sameOriginOnly: true }), [])
+    assert.match(validateParams('page.fetch', { url: '/api/items', world: 'page' }).join(' '), /expected one of isolated, main/)
+    assert.match(validateParams('page.fetch', { url: '/api/items', sameOriginOnly: 'yes' }).join(' '), /expected a boolean/)
+    assert.match(validateParams('page.fetch', { url: '/api/items', bodyLimit: 500_000 }).join(' '), /expected <= 200000/)
+    assert.match(validateParams('page.fetch', {}).join(' '), /page\.fetch\.url: required/)
+  })
+
+  it('validates the page.capture action and read window', () => {
+    assert.deepEqual(validateParams('page.capture', { action: 'start' }), [])
+    assert.deepEqual(validateParams('page.capture', { action: 'read', since: 10, limit: 50 }), [])
+    assert.match(validateParams('page.capture', { action: 'drain' }).join(' '), /expected one of start, read, stop/)
+    assert.match(validateParams('page.capture', { action: 'read', limit: 0 }).join(' '), /expected >= 1/)
   })
 
   it('rejects a non-object parameter payload', () => {

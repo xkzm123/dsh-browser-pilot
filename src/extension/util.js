@@ -16,17 +16,13 @@ export const encoder = new TextEncoder()
 /** Build a BridgeError-shaped body from the catalogue. */
 export function bridgeError(code, message = '', hint = '', retryable) {
   const known = Object.hasOwn(ERROR_CODES, code) ? code : 'INTERNAL'
-  // `ERROR_CODES[known]` is a `{ retryable }` record, not the boolean itself.
-  // Storing the record here made `typeof body.retryable !== 'boolean'`, which is
-  // exactly the test `router.normalizeError` uses to recognise a protocol error —
-  // so every code raised through this helper (DEBUGGER_ALREADY_ATTACHED,
-  // CDP_DISABLED, TAB_NOT_FOUND from an in-worker call …) arrived at the host as
-  // a plain INTERNAL and the caller lost the one signal it could act on.
-  const budget = typeof retryable === 'boolean' ? retryable : (ERROR_CODES[known]?.retryable ?? false)
   const body = {
     code: known,
     message: String(message || known),
-    retryable: budget,
+    // The catalogue maps a code to `{ retryable }`, so reading it without the
+    // field handed the wire an object where router.normalizeError expects a
+    // boolean — which downgraded every such error to INTERNAL. Read the flag.
+    retryable: typeof retryable === 'boolean' ? retryable : ERROR_CODES[known].retryable === true,
   }
   if (hint) body.hint = String(hint)
   return body

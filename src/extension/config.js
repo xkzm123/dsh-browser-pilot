@@ -55,9 +55,10 @@ export const WATCHDOG_ALARM = 'watchdog'
 export const DOM_SCRIPT = 'content/dom-actions.js'
 
 /**
- * Network collector injected into the MAIN world.
+ * MAIN-world traffic collector injected into the page's own realm.
  *
- * Separate from {@link DOM_SCRIPT} because it must run beside the page's own
- * `fetch`, and because `files:` injection there is exempt from the page CSP.
+ * A separate file rather than a `func`: hooks have to run once per document and
+ * survive re-injection, and a classic script keeps that install guard in the
+ * shipped artifact instead of in a serialised closure.
  */
 export const CAPTURE_SCRIPT = 'content/capture-main.js'

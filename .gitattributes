@@ -3,4 +3,5 @@
 *.cmd text eol=crlf
 *.js  text eol=lf
 *.md  text eol=lf
+*.css text eol=lf
 *.png binary

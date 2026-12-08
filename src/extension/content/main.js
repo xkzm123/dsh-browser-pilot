@@ -14,9 +14,16 @@
  * data-* marker is ever written to the page DOM: a MutationObserver or a
  * framework diff would see it, and a stale marker outlives the snapshot.
  *
+ * This file also owns the ISOLATED end of the capture bridge: the MAIN-world
+ * collector (`capture-main.js`) dispatches `__dsh_cap_event__` on `document`,
+ * and the listener below forwards each entry to the worker. No
+ * `window.postMessage` is used, so a page's own `message` listeners never see
+ * extension traffic.
+ *
  * @module dsh-browser-pilot/extension/content/main
  */
 
+import { CAP_ENTRY_KEYS, CAP_EVENT } from '../capture-shared.js'
 import { VERSION } from './constants.js'
 import { cssPath } from './dom.js'
 import { fail } from './errors.js'
@@ -64,20 +71,69 @@ if (!existing || existing.version !== VERSION || typeof existing.dispatch !== 'f
   globalThis.__DSH__ = api
 }
 
-// The MAIN-world collector (content/capture-main.js) mirrors each network entry
-// here with `postMessage`; this is the only bridge between the two worlds. The
-// guard matters because `executeScript({files})` re-runs this file on every
-// dispatch, and a second listener would double every entry.
-if (!globalThis.__DSH_CAP_BRIDGE__) {
-  globalThis.__DSH_CAP_BRIDGE__ = true
-  globalThis.addEventListener('message', (event) => {
-    if (event.source !== globalThis) return
-    const data = event.data
-    if (!data || typeof data !== 'object' || !data.__dsh_cap) return
-    try {
-      chrome.runtime.sendMessage({ type: 'dsh.cap', entry: data.__dsh_cap })
-    } catch {
-      /* the worker may be asleep; captureRead still answers from the page ring */
+/**
+ * Copy one capture entry out of the page realm.
+ *
+ * `capture-main.js` dispatches a `CustomEvent` whose `detail` is an object the
+ * page world owns. Reading it from here works, but handing that wrapper to
+ * `chrome.runtime.sendMessage` does not (structured clone rejects it), so the
+ * fields are copied one by one into a plain object this world owns.
+ *
+ * @param detail - `event.detail` from the page.
+ * @returns a structured-cloneable entry, or null when there is nothing usable.
+ */
+function copyCaptureEntry(detail) {
+  const copy = {}
+  for (const key of CAP_ENTRY_KEYS) {
+    const value = detail[key]
+    if (value === undefined || value === null) continue
+    if (typeof value === 'boolean') {
+      copy[key] = value
+      continue
     }
-  })
+    if (typeof value === 'number') {
+      if (Number.isFinite(value)) copy[key] = value
+      continue
+    }
+    copy[key] = String(value)
+  }
+  return Object.keys(copy).length > 0 ? copy : null
 }
+
+/**
+ * Forward the MAIN world's capture events to the service worker.
+ *
+ * Bound once per document: `ensureContentScript` re-runs this file on every
+ * injection, and a second listener would double every entry. The guard is the
+ * global below, not the `__DSH__` instance — the bridge must survive a version
+ * bump that replaces the dispatcher.
+ */
+function startCaptureBridge() {
+  if (globalThis.__DSH_CAP_BRIDGE__ === true) return
+  globalThis.__DSH_CAP_BRIDGE__ = true
+  document.addEventListener(
+    CAP_EVENT,
+    (event) => {
+      let entry = null
+      try {
+        const detail = /** @type {CustomEvent} */ (event).detail
+        entry = detail ? copyCaptureEntry(detail) : null
+      } catch {
+        entry = null
+      }
+      if (!entry) return
+      try {
+        chrome.runtime.sendMessage({ type: 'cap', entry }, () => {
+          // No receiver means the worker is being restarted; the entry is still
+          // in the page ring, and page.capture reads from there.
+          void chrome.runtime.lastError
+        })
+      } catch {
+        /* the extension context went away mid-navigation */
+      }
+    },
+    true,
+  )
+}
+
+startCaptureBridge()

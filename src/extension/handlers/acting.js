@@ -1,17 +1,27 @@
 /**
- * Handlers for the write methods: click, type, pressKey, scroll, select, upload.
+ * Handlers for the write methods — click, type, pressKey, scroll, select,
+ * upload — and for `page.fetch`, which is the one network call the page itself
+ * makes.
  *
  * `trusted: true` switches a call to CDP raw input; everything else stays in the
  * page so it works without the debugger permission. Upload is the one action
  * that always needs CDP, because only `DOM.setFileInputFiles` can put a real
  * path into a file input.
  *
+ * `page.fetch` has two realms, and the difference is observable: the ISOLATED
+ * world's `fetch` (content/fetch.js through the content script) is immune to a
+ * page's `connect-src` and cannot be wrapped by the page, while `world:'main'`
+ * runs the *same function body* in the page's realm so page interceptors and
+ * `capture-main.js` see the request and DevTools files it under the page's own
+ * context. Neither path touches `chrome.debugger`.
+ *
  * @module dsh-browser-pilot/extension/handlers/acting
  */
 
 import { cdp, ensureDebugger } from '../cdp.js'
+import { pageFetch } from '../content/fetch.js'
 import { trustedClick, trustedKey, trustedType } from '../input.js'
-import { refToSelector, runInPage } from '../page.js'
+import { mapScriptError, refToSelector, runInPage, unwrapInPage } from '../page.js'
 import { assertInjectable } from '../tabs.js'
 import { bridgeError } from '../util.js'
 export const actingHandlers = {
@@ -37,9 +47,12 @@ export const actingHandlers = {
   'page.scroll': async (ctx) => runInPage(await ctx.tabId(), 'page.scroll', ctx.params),
   'page.select': async (ctx) => runInPage(await ctx.tabId(), 'page.select', ctx.params),
 
-  // Sending a request stays in the content-script channel: `page.runJs` would
-  // need the debugger, and a DevTools session on the tab already owns it.
-  'page.fetch': async (ctx) => runInPage(await ctx.tabId(), 'page.fetch', ctx.params),
+  // ---------------------------------------------------------------- network
+  'page.fetch': async (ctx) => {
+    const tabId = await ctx.tabId()
+    if (ctx.params.world === 'main') return fetchInMainWorld(tabId, ctx.params)
+    return runInPage(tabId, 'page.fetch', ctx.params)
+  },
 
   'page.upload': async (ctx) => {
     const tabId = await ctx.tabId()
@@ -80,4 +93,31 @@ export const actingHandlers = {
     }
     return { uploaded: files.length, selector, files }
   },
+}
+
+/**
+ * Run `page.fetch` in the page's MAIN world.
+ *
+ * `pageFetch` is the same function body the ISOLATED path calls; `world:'main'`
+ * only changes which realm executes it. The args carry `world:'main'` so the
+ * answer says `via:'scripting-main'`, and `unwrapInPage` translates the page's
+ * `{__error}` envelope exactly as it does for the ISOLATED dispatcher.
+ *
+ * @param tabId - target tab.
+ * @param params - `page.fetch` parameters from the wire.
+ */
+async function fetchInMainWorld(tabId, params) {
+  await assertInjectable(tabId)
+  let results
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: pageFetch,
+      args: [{ ...(params || {}), world: 'main' }],
+    })
+  } catch (e) {
+    throw mapScriptError(e)
+  }
+  return unwrapInPage(Array.isArray(results) && results[0] ? results[0].result : undefined)
 }

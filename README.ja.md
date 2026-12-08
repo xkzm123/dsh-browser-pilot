@@ -14,7 +14,7 @@
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#開発)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#仕組み)
 [![Chrome 116+](https://img.shields.io/badge/Chrome-%E2%89%A5%20116-4285F4.svg)](#既知の制限)
-[![Tests](https://img.shields.io/badge/tests-165%20unit%20%C2%B7%208%20E2E-brightgreen)](#開発)
+[![Tests](https://img.shields.io/badge/tests-204%20unit%20%C2%B7%208%20E2E-brightgreen)](#開発)
 [![Stars](https://img.shields.io/github/stars/xkzm123/dsh-browser-pilot?style=social)](https://github.com/xkzm123/dsh-browser-pilot)
 
 </div>
@@ -186,7 +186,7 @@ flowchart LR
 
 ```bash
 npm run build        # src/ → extension/ + lib/client.js（esbuild、約 50 ms）
-npm test             # 165 のユニット / モック E2E（node:test）
+npm test             # 204 のユニット / モック E2E（node:test）
 npm run typecheck    # tsc --noEmit（checkJs + @types/chrome、@types/node、@types/react）
 npm run lint         # Biome lint + フォーマット
 npm run verify       # 成果物の鮮度 + MV3 契約 + メソッド / エラーコード網羅

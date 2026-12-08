@@ -1,7 +1,7 @@
 /**
  * End-to-end contract test: real server + real tool layer + a mock extension.
  *
- * This proves the *server* contract — that every one of the 22 tools produces a
+ * This proves the *server* contract — that every one of the 24 tools produces a
  * request the protocol accepts and renders an answer. It does not prove the
  * extension works: a mock that answers everything cannot fail the way a real
  * browser does. See README "What is verified".
@@ -147,6 +147,53 @@ function answerFor(frame) {
       }
     case 'page.pixel':
       return { props: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' } }
+    case 'page.fetch':
+      // Real shape from content/fetch.js, including the realm tag.
+      return {
+        url: String(params.url ?? 'https://example.com/'),
+        finalUrl: String(params.url ?? 'https://example.com/'),
+        method: String(params.method ?? 'GET').toUpperCase(),
+        status: 200,
+        statusText: 'OK',
+        ok: true,
+        redirected: false,
+        type: 'basic',
+        headers: { 'content-type': 'application/json' },
+        body: '{"hello":"world"}',
+        chars: 17,
+        bytes: 17,
+        truncated: false,
+        bodyLimit: params.bodyLimit ?? 20_000,
+        elapsedMs: 7,
+        credentials: 'include',
+        noStore: true,
+        redirect: 'follow',
+        crossOrigin: false,
+        via: params.world === 'main' ? 'scripting-main' : 'content-script',
+      }
+    case 'page.capture':
+      if (params.action === 'start') return { tabId: params.tabId ?? 1, started: true, paused: false, limit: 500 }
+      if (params.action === 'stop') return { tabId: params.tabId ?? 1, stopped: true, paused: true, buffered: 1, total: 1 }
+      return {
+        entries: [
+          {
+            ts: 1_739_000_000_000,
+            kind: 'fetch',
+            method: 'GET',
+            url: 'https://example.com/api',
+            status: 200,
+            ok: true,
+            durationMs: 12,
+            bytes: 17,
+          },
+        ],
+        count: 1,
+        total: 1,
+        tabId: params.tabId ?? 1,
+        since: 0,
+        limit: 100,
+        source: 'worker',
+      }
     case 'page.wait':
       return { matched: true, elapsedMs: 12, seen: 'Example' }
     case 'page.runJs':
@@ -264,11 +311,11 @@ describe('tools over a mock extension', () => {
       'browser_wait_for',
       'browser_run_js',
       'browser_page_query',
+      'browser_fetch',
+      'browser_capture',
       'browser_batch',
       'browser_upload',
       'browser_status',
-      'browser_fetch',
-      'browser_capture',
     ]
     assert.deepEqual([...registry.keys()].sort(), expected.sort())
   })
@@ -298,6 +345,8 @@ describe('tools over a mock extension', () => {
     ['browser_element_at', { x: 10, y: 10 }],
     ['browser_wait_for', { selector: '#go', timeoutSec: 2 }],
     ['browser_page_query', { op: 'text' }],
+    ['browser_fetch', { url: '/api/items' }],
+    ['browser_capture', { action: 'read' }],
     [
       'browser_batch',
       {
