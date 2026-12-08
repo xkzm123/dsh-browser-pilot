@@ -1,7 +1,7 @@
 # dsh-browser-pilot 使用教程（Edge + DSH）
 
 > 这份文档从零开始：把插件装进 DSH、把扩展装进 Edge、拿到配对串、连上、跑通第一个任务。
-> 面向使用者，不要求读源码。逐参数手册见 [references/commands.md](references/commands.md)，按错误码排障见 [references/troubleshooting.md](references/troubleshooting.md)，截图与图标源见 [references/images/](references/images/)。
+> 面向使用者，不要求读源码。逐参数手册见 [references/commands.md](references/commands.md)，按错误码排障见 [references/troubleshooting.md](references/troubleshooting.md)，给 agent 执行的验收协议见 [references/agent-checks.md](references/agent-checks.md)，截图与图标源见 [references/images/](references/images/)。
 
 ---
 
@@ -43,7 +43,7 @@ if (Test-Path "$profile\dsh-browser-pilot") {
   Write-Host "旧版已备份为 dsh-browser-pilot.bak-$stamp"
 }
 New-Item -ItemType Directory "$profile\dsh-browser-pilot" | Out-Null
-tar -xzf .\dsh-browser-pilot-2.2.0.tgz -C $profile
+tar -xzf .\dsh-browser-pilot-2.2.2.tgz -C $profile
 Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 ```
 
@@ -59,7 +59,7 @@ Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 2. 打开左下角（或右侧）的 **开发人员模式**。
 3. 点 **加载解压缩的扩展**，选择仓库里的 `extension` 目录：
    `<你的仓库目录>\dsh-browser-pilot\extension`
-4. 卡片上应该出现 **DSH Browser Pilot 2.2.0**，ID 是：
+4. 卡片上应该出现 **DSH Browser Pilot 2.2.2**，ID 是：
 
    ```
    engdkmknmmhbpmpejhkbhmccjdkbjhpa
@@ -131,7 +131,7 @@ python scripts\make-icons.py
 | 未连接（等待服务端） | 配对串已保存，但 18765 上没有服务（插件没启动 / 端口不一致 / 刚重启） |
 | 未配置配对串 | 还没保存过 |
 
-底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.2.0 · edge`。
+底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.2.2 · edge`。
 
 引擎切换（设置页顶部「引擎」）走的是 `POST /engine`：**点一下立即生效**，只影响后续调用，不重载插件；选择会存到 `~/.dsh/browser-pilot/engine.json`，优先于 `cordis.patch.yml` 里的 `engine`（删掉该文件就回到配置默认值）。`engine:'uia'` 时桥服务仍会监听，因为设置页要靠它切回来。
 
@@ -289,7 +289,7 @@ React 受控输入（GitHub 搜索框就是）不会丢值：`browser_type_text`
 
 ## 11. 现在的边界
 
-- 扩展本身**还没有在真机上跑完 S1–S5 人工验收**。仓库里有 149 个自动化测试（含扩展 service worker 的启动回归）与 29 项静态检查，但那不等于 Edge 里一定顺。
+- 扩展本身**还没有在真机上跑完 S1–S5 人工验收**。仓库里有 155 个自动化测试（含扩展 service worker 的启动回归）与 35 项静态检查，但那不等于 Edge 里一定顺。
 - UIA 回退是**能力子集**：没有 DOM、cookie、JS，只有标题/URL/文本/控件/按键/窗口截图。默认引擎是「自动」，扩展连上就不会走它。
 - 桌面 profile 的依赖仍写着 GitHub 版本；如果以后有人在 profile 里跑 `npm install`，会把本地这份覆盖回去——重新执行第 2 步即可。
 - 只支持 http(s) 页面；`edge://`、`chrome://`、扩展页、商店页一律拒绝。

@@ -28,12 +28,34 @@
 | [`GUARD_BLOCKED`](#guard_blocked) | 被 guard.js 拦下 | 否 |
 | [`UPLOAD_DENIED`](#upload_denied) | 上传路径不在白名单 | 否 |
 | [`PAYLOAD_TOO_LARGE`](#payload_too_large) | 结果超过 8 MB | 是 |
+| [`CDP_DETACHED`](#cdp_detached) | CDP 会话在命令中途被撕掉（导航/冻结/DevTools） | 是 |
+| [`CDP_TIMEOUT`](#cdp_timeout) | 单条 CDP 命令 12 秒没有回调 | 是 |
 | [`TIMEOUT`](#timeout) | 超过 timeoutMs | 是 |
 | [`BAD_REQUEST`](#bad_request) | 方法或参数不合法 | 否 |
 | [`INTERNAL`](#internal) | 未分类的内部错误 | 否 |
 | [`TAB_NOT_FOUND`](#tab_not_found) | tabId 不存在 | 否 |
 | [`TAB_NOT_SPECIFIED`](#tab_not_specified) | 没传 tabId 也推不出默认目标 | 否 |
 | [`ENGINE_UNSUPPORTED`](#engine_unsupported) | 当前引擎没有这个能力 | 否 |
+
+## 症状自查（2.2.1 / 2.2.2 修掉的坑）
+
+| 症状 | 原因 | 修好于 |
+|---|---|---|
+| `opened https://… in tab ?` | 扩展原样返回 `chrome.tabs.Tab`（字段是 `id`），客户端读 `tabId`；新标签也不会成为默认目标 | 2.2.1 |
+| `navigated to <上一页>` + 旧标题 | `page.navigate` 用 `readyState` 判新导航，读到的是还没被替换掉的旧文档 | 2.2.1 |
+| `tabs.close` 关掉了别的标签 | handler 只认 envelope 的 `tabId`，`params.tabId` 被静默忽略，回退到"记住的标签" | 2.2.1 |
+| `browser_batch` 只有 `ok/FAIL`、没有 payload | 每步的 `result` 被丢掉，`debugger.status` 这类没有专用工具的方法因此不可观测 | 2.2.1 |
+| 截图报裸 `ENOENT` | 目标父目录不存在；现在会自动建目录，写失败报 `BAD_REQUEST: cannot write …` | 2.2.1 |
+| `INTERNAL: no Document node found` | `uia` 引擎把扩展的 tabId 当索引用；现在报 `TAB_NOT_FOUND` 并提示索引范围 | 2.2.1 |
+| 截图偶发 `INTERNAL: Page.captureScreenshot: Detached while handling command` | 页面导航或被冻结时 CDP 会话被撕掉；2.2.2 起自动忘掉旧 attach 并重试 3 次，仍失败报 `CDP_DETACHED` | 2.2.2 |
+| 截图之后整通调用卡满 60 秒才超时 | CDP 命令没有回调；2.2.2 起单条命令 12 秒必失败，截图工具自身 45 秒上限 | 2.2.2 |
+| 写出的 `.png` 打不开、魔数是 `ffd8ff` | `fullPage` 默认 JPEG 却沿用了 `.png` 名字；2.2.2 起格式跟后缀走，显式 `format` 会同步改后缀 | 2.2.2 |
+| `engine:uia` 下 `browser_tabs` 列出几十项 `第 N 页` | 页面内的分页器也是 `TabItem`；2.2.2 起只保留挂在标签栏容器下的项 | 2.2.2 |
+| `engine:uia` 下列表给了 20 项，读取却说 `only reach tabs 1..9` | 上限写死 9；2.2.2 起上限取实际标签数（仍被 CTRL+n 的 9 截断） | 2.2.2 |
+| 被拒的 `browser_run_js` / `cookies` 在 `audit.log` 里查不到 | 审计只覆盖 upload；2.2.2 起三道闸门的拒绝都留痕 | 2.2.2 |
+| `browser_page_info` 报 `viewport: 0x0` | 布局未完成时 `innerWidth` 为 0；2.2.2 起等 60ms 复读一次 | 2.2.2 |
+
+**装的是不是 2.2.2**：`node -p "require(process.env.USERPROFILE+'/.dsh/profiles/desktop/node_modules/dsh-browser-pilot/package.json').version"`。再看一次被拒的上传是否写进 `~/.dsh/browser-pilot/audit.log`——写进 `~/.dsh/browser-bridge/` 说明跑的还是 2.0.0（旧包名、旧状态目录），此时测出来的现象不归属 2.2.2。扩展侧版本看 `browser_status` 的 client 行（`edge/2.2.2`），两边不一致时整轮结论作废。
 
 另有两节不属于任何错误码，但现场最常见：[横幅一直闪](#横幅一直闪)、[第二个浏览器配置](#第二个浏览器配置)。
 
@@ -121,6 +143,28 @@ tasklist /FI "PID eq <上面查到的PID>"
 - `browser_run_js` 报这个码，先看是不是漏了 `allowCdp:true`——它缺了会先被 guard 拦成 `GUARD_BLOCKED`，所以走到 `CDP_DISABLED` 一般是扩展版本/权限问题。
 
 **修**：`debugger` 从 2.2.0 起是 manifest 里的**必需权限**，跟着扩展一起授予。确认 `extension/manifest.json` 的 `version` 是 `2.2.0` 且 `permissions` 里有 `"debugger"`，然后在 `edge://extensions` 点一次「重新加载」，出现「需要新权限」时点接受。`browser_run_js` 仍然要显式带 `allowCdp: true`。
+
+## CDP_DETACHED
+
+`CDP_DETACHED` · `retryable: true`。扩展在命令中途被浏览器撕掉了 CDP 会话：页面正在导航、后台标签被冻结，或另一个 DevTools 接管了同一个标签。
+
+2.2.2 起扩展自己会处理：忘掉旧 attach → 重新 attach → 重跑同一操作（最多 3 次，间隔 80/160ms）。这条码出现，说明三次都撞上了同一堵墙。
+
+按顺序试：
+
+1. 先把它切到前台再截图（后台标签的渲染进程可能被冻结）：`browser_batch` 跑一步 `tabs.activate`，`params` 里给 `tabId`。
+2. 确认那个标签没开 DevTools（F12）：一个标签同时只能有一个 debugger 会话。
+3. 页面还在加载时先 `browser_wait_for` 等 `readyState: complete`，再截图。
+
+## CDP_TIMEOUT
+
+`CDP_TIMEOUT` · `retryable: true`。单条 CDP 命令 12 秒没有回调。2.2.2 之前这种情况不报错，而是让整通调用挂到调用方自己的 60 秒超时，看起来像工具卡死。
+
+通常还是渲染进程被冻结或正在替换。处理：
+
+1. `browser_use {tabId:N}` 或 `tabs.activate`，再试一次。
+2. 仍然不行就 `debugger.detach` 后重来：batch 里跑一步 `debugger.detach`。
+3. `browser_screenshot` 自身有 45 秒上限，超了会以 `TIMEOUT` 结束，不会无限等。
 
 ## 点「授权 debugger」报 Only permissions specified in the manifest
 

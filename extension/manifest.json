@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DSH Browser Pilot",
-  "version": "2.2.0",
+  "version": "2.2.2",
   "description": "Pilot the Edge or Chrome window you already have open, from a DeepSeek Harness session.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkZQCeM8cexZUHTcVay/dKeKmWt36u4niSxpUr7UDUodwhxQdkYSGzbrneb3h6OyPdXuNNvoSH5YX/6p8LFwsQtcTueoXMUKTGdmRItz181/jg3tgGCbasZEnMCsl5OnzRjzYWJxJcfTVOsVdNnonecMbxYio6U2w69pd/2WolVbDMqwYOCyhHmjSLLVMHFH8je3YzyWHJry3pVihbuBdXFVTqjJZqeiAdempQtsthWkAFdNDk2SiHQ6LFF23NzLafWOUHkK2CLYCAa5U2ZH17eNdnebRQoQnyud+bK0z8/NrVx55lYW6sK+3uuykTkJKWbrGtjD800ugNQ1IjjwLNwIDAQAB",
   "minimum_chrome_version": "116",

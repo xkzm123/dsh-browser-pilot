@@ -53,6 +53,24 @@ function assertEqual(actual, expected, label) {
   assert(actual === expected, `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
 }
 
+/**
+ * The source of one handler in background.js.
+ *
+ * Handlers are written as `'method.name': async (ctx) => { … },` inside the
+ * HANDLERS object; slicing to the next top-level `', '` key with a four-space
+ * indent is enough to keep these checks honest without a parser.
+ *
+ * @param key - the quoted method name, including quotes.
+ * @returns the handler source.
+ */
+function sliceHandler(key) {
+  const start = backgroundText.indexOf(`  ${key}: async (ctx) => {`)
+  assert(start >= 0, `handler ${key} not found in background.js`)
+  const rest = backgroundText.slice(start + 1)
+  const end = rest.search(/\n {2}'[a-zA-Z][\w.]*': /)
+  return end < 0 ? rest : rest.slice(0, end)
+}
+
 function sameSet(actual, expected, label) {
   assert(Array.isArray(actual), `${label}: expected an array`)
   const a = [...new Set(actual)].sort()
@@ -349,6 +367,85 @@ check('popup reports the debugger grant outcome', () => {
   assert(/toast\([^\n]*(授权没有完成|取消)/.test(tail), 'the denied branch must explain the refusal')
   assert(/only permissions specified in the manifest/i.test(text),
     'a rejected request must be explained as Chromium\'s "debugger cannot be requested at runtime" limitation')
+})
+
+// ------------------------------------------------- tab identity regressions
+
+check('tabs.open answers with a tabId, not a raw chrome.tabs.Tab', () => {
+  // chrome.tabs.Tab carries `id`; the whole tool layer speaks `tabId`. Returning
+  // the raw object printed "in tab ?" and left the new tab out of the remembered
+  // target, so every later call without tabId acted on the previous page.
+  assert(backgroundText.includes('tabId: Number.isInteger(tab.id) ? tab.id : null'),
+    'tabs.open does not normalise tab.id into tabId')
+  const block = sliceHandler("'tabs.open'")
+  assert(!/\n\s+return tab\b/.test(block), 'tabs.open still returns the raw tab object')
+})
+
+check('a per-call tabId outranks the remembered one', () => {
+  // tabs.close/activate/reload/goBack declare `tabId` as a param, but the
+  // handlers read the envelope only, so `tabs.close {tabId: A}` closed B.
+  const occurrences = backgroundText.split('Number.isInteger(params?.tabId)').length - 1
+  assert(occurrences >= 2, `ctx.tabId() must read params.tabId (found ${occurrences} sites, expected 2)`)
+})
+
+check('page.navigate listens for the new navigation before awaiting tabs.update', () => {
+  // tabs.update resolves before the new document commits, and the old document is
+  // already `complete`: waiting on readyState alone sampled the *previous* page
+  // and reported its URL and title as this navigation's result.
+  const block = sliceHandler("'page.navigate'")
+  const listen = block.indexOf('watchNavigationStart(')
+  const update = block.indexOf('await chrome.tabs.update')
+  assert(listen >= 0, 'page.navigate never calls watchNavigationStart')
+  assert(update >= 0, 'page.navigate never calls chrome.tabs.update')
+  assert(listen < update, 'watchNavigationStart must be armed before the update, or the event is missed')
+  assert(backgroundText.includes('function watchNavigationStart'), 'watchNavigationStart is not defined')
+  // Readiness alone is not enough: the document being left also reports
+  // `complete`, so its identity has to be captured first and rejected later.
+  assert(block.includes('await samplePage(tabId)'),
+    'page.navigate never samples the document it is about to leave')
+  assert(/waitForReadyState\(tabId, waitUntil, timeoutMs, staleOrigin\)/.test(block),
+    'the stale document identity is not handed to the readiness poll')
+  assert(backgroundText.includes('sample.timeOrigin === staleOrigin'),
+    'waitForReadyState does not ignore samples from the previous document')
+})
+
+check('a CDP command that never answers fails instead of hanging', () => {
+  // 2.2.1 的挂死：session 被撕掉后 captureScreenshot 永远不回调，工具调用就一直
+  // 卡到调用方自己的 60 秒超时，模型什么也没学到。
+  assert(backgroundText.includes('const CDP_COMMAND_TIMEOUT_MS'), 'no CDP command timeout is defined')
+  assert(/function cdp\(tabId, method, params, options = \{\}\)/.test(backgroundText),
+    'cdp() does not accept per-command options')
+  const start = backgroundText.indexOf('function cdp(tabId')
+  const end = backgroundText.indexOf('async function ensureDebugger')
+  assert(start >= 0 && end > start, 'cdp() or ensureDebugger() moved; update this check')
+  const block = backgroundText.slice(start, end)
+  assert(block.includes('setTimeout('), 'cdp() never arms a timeout')
+  assert(block.includes("'CDP_TIMEOUT'"), 'cdp() does not report CDP_TIMEOUT')
+  assert(/settle\(reject/.test(block), 'cdp() has no settle guard, so a late answer would double-settle the promise')
+})
+
+check('a detached CDP session is forgotten and the capture retried', () => {
+  assert(backgroundText.includes('function forgetDebugger'), 'forgetDebugger is not defined')
+  assert(backgroundText.includes('async function withReattach'), 'withReattach is not defined')
+  assert(/Detached while handling command/.test(backgroundText), 'mapCdpError does not recognise a detached session')
+  assert(/CDP_DETACHED: true/.test(backgroundText), 'CDP_DETACHED is not catalogued')
+  for (const name of ['captureViewport', 'captureFullPage']) {
+    const start = backgroundText.indexOf(`async function ${name}`)
+    assert(start >= 0, `${name} not found`)
+    const block = backgroundText.slice(start, start + 2500)
+    assert(block.includes('withReattach(tabId'), `${name} does not retry a detached CDP call`)
+  }
+})
+
+check("uia's tab ceiling comes from tabs.list, not a hard-coded 9", () => {
+  // tabs.list 现在只列真标签页，但 focusTab 仍写死 1..9，于是"列表给你 33 项、
+  // 读取只认 9 项"自相矛盾。上限必须来自实际列表（再被 CTRL+n 的 9 截断）。
+  const uiaText = readFileSync(join(ROOT, 'lib', 'engine', 'uia.js'), 'utf8')
+  assert(!/if \(!Number\.isInteger\(index\) \|\| index < 1 \|\| index > 9\)/.test(uiaText),
+    'focusTab still rejects anything above 9 without asking tabs.list')
+  assert(uiaText.includes('UIA can only reach tabs 1..${max}'),
+    'the TAB_NOT_FOUND message is not derived from the real tab count')
+  assert(/const max = Math\.min\(/.test(uiaText), 'focusTab does not compute a ceiling')
 })
 
 // ----------------------------------------------------------------- report

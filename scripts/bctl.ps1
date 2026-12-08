@@ -173,6 +173,35 @@ function Invoke-BctlEnsure {
     }
 }
 
+function Test-BctlBrowserTab {
+    <#
+      区分「浏览器标签页」和「页面里的 Tab 控件」。
+
+      页面内的 TabItem（分页器、步骤条、表格分页）必然挂在 Document 之下；真正的标签页挂在
+      一个 ControlType=Tab 的标签栏容器下，且该容器的名字可辨：Edge/Chrome 中文「标签页栏」，
+      Firefox「浏览器选项卡」，英文 "Tab strip"。判断不出来时返回 false——调用方在过滤后为空
+      时会回退到未过滤的结果，所以这里可以保守。
+    #>
+    param([Parameter(Mandatory = $true)]$Element)
+    try {
+        $cur = $Element
+        for ($i = 0; $i -lt 8; $i++) {
+            $parent = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($cur)
+            if (-not $parent) { return $false }
+            $type = $parent.Current.ControlType
+            if ($type -eq [System.Windows.Automation.ControlType]::Document) { return $false }
+            if ($type -eq [System.Windows.Automation.ControlType]::Tab) {
+                $name = [string]$parent.Current.Name
+                return [bool]($name -match '标签页栏|标签页|标签栏|选项卡|tab\s*strip|tab\s*bar')
+            }
+            $cur = $parent
+        }
+    } catch {
+        return $false
+    }
+    return $false
+}
+
 function Need-Pid {
     param([string]$Spec)
     if (-not $Spec) { Fail 'missing pid/window spec' }
@@ -612,6 +641,10 @@ Global flags: --json (machine readable output)
             # 标签页在窗口 chrome 里，不在 Document 子树内——必须用 window 作用域，
             # 否则永远返回空列表（v1.3.0 的回归：page 作用域看不到 TabItem）。
             $items = Find-BctlElements -ProcessId $w.pid -Pattern '' -Type 'TabItem' -Limit 100 -Scope 'window'
+            # 页面里的分页器、步骤条也是 TabItem，混进来会让索引与真实标签对不上（2.2.1 实测
+            # 33 个里有 28 个是页面内的「第 N 页」和无名项）。过滤为空时回退，宁可报错也不返回空列表。
+            $real = @($items | Where-Object { Test-BctlBrowserTab -Element $_ })
+            if ($real.Count -gt 0) { $items = $real }
             $rows = @()
             $n = 0
             foreach ($e in $items) {
@@ -678,6 +711,8 @@ Global flags: --json (machine readable output)
 
                 $tabs = @()
                 $items = Find-BctlElements -ProcessId $w.pid -Pattern '' -Type 'TabItem' -Limit 100 -Scope 'window'
+                $real = @($items | Where-Object { Test-BctlBrowserTab -Element $_ })
+                if ($real.Count -gt 0) { $items = $real }
                 $n = 0
                 foreach ($e in $items) {
                     $n++

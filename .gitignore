@@ -7,6 +7,8 @@ shot.jpg
 !extension/*.png
 !references/images/*.png
 .guard-test-*/
+.e2e-upload-*/
+.e2e-state-*/
 
 # dependencies (installed locally for `npm test`)
 node_modules/
@@ -23,6 +25,7 @@ extension-key.pem
 
 # local developer scratch: v1 audit log and probe scripts, not part of the package
 /spike/
+/.verify/
 
 # profile backups created by the install snippet in README.zh.md §2
 dsh-browser-pilot.bak-*

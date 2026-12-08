@@ -37,12 +37,23 @@ const PROTOCOL_VERSION = 3
 const CLIENT_NAME = 'dsh-browser-pilot-mv3'
 
 /** Extension version, mirrors manifest.json "version". */
-const VERSION = '2.2.0'
+const VERSION = '2.2.2'
 
 const PING_INTERVAL_MS = 20_000
 const BACKOFF_START_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
 const DEBUGGER_IDLE_MS = 30_000
+/**
+ * One CDP command must answer inside this window.
+ *
+ * Without it a command that Chromium drops on the floor (a frozen renderer, a
+ * debugger session closed mid-flight) never calls back, so the tool call hangs
+ * until the caller's own timeout and the model learns nothing. Failing at 12 s
+ * leaves room for the retry ladder below.
+ */
+const CDP_COMMAND_TIMEOUT_MS = 12_000
+/** A detached CDP call is retried this many times after a fresh attach. */
+const CDP_RETRY_ATTEMPTS = 3
 const DEBUGGER_PROTOCOL = '1.3'
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
 const SOFT_RESULT_BYTES = 8 * 1024 * 1024
@@ -68,6 +79,8 @@ const ERROR_CODES = {
   DEBUGGER_ATTACH_FAILED: true,
   DEBUGGER_ALREADY_ATTACHED: false,
   CDP_DISABLED: false,
+  CDP_DETACHED: true,
+  CDP_TIMEOUT: true,
   ENGINE_UNSUPPORTED: false,
   GUARD_BLOCKED: false,
   UPLOAD_DENIED: false,
@@ -512,7 +525,15 @@ async function runHandler(method, params, frame) {
     method,
     _tabId: null,
     async tabId() {
-      if (this._tabId === null) this._tabId = await resolveTabId(frame.tabId)
+      if (this._tabId === null) {
+        // A per-call tabId outranks the remembered one. lib/protocol.js declares
+        // `tabId` as a param on tabs.close / tabs.activate / tabs.reload /
+        // tabs.goBack(+Forward), and reading only the envelope's frame.tabId made
+        // those calls fall back to whatever tab the *previous* call remembered:
+        // `tabs.close {tabId: A}` closed B.
+        const explicit = Number.isInteger(params?.tabId) ? params.tabId : frame.tabId
+        this._tabId = await resolveTabId(explicit)
+      }
       return this._tabId
     },
   }
@@ -552,7 +573,15 @@ async function runStep(method, params, frame, timeoutMs) {
     method,
     _tabId: null,
     async tabId() {
-      if (this._tabId === null) this._tabId = await resolveTabId(frame.tabId)
+      if (this._tabId === null) {
+        // A per-call tabId outranks the remembered one. lib/protocol.js declares
+        // `tabId` as a param on tabs.close / tabs.activate / tabs.reload /
+        // tabs.goBack(+Forward), and reading only the envelope's frame.tabId made
+        // those calls fall back to whatever tab the *previous* call remembered:
+        // `tabs.close {tabId: A}` closed B.
+        const explicit = Number.isInteger(params?.tabId) ? params.tabId : frame.tabId
+        this._tabId = await resolveTabId(explicit)
+      }
       return this._tabId
     },
   }
@@ -681,7 +710,7 @@ function refToSelectorInPage(ref) {
 }
 
 function readyStateInPage() {
-  return document.readyState
+  return { readyState: document.readyState, timeOrigin: performance.timeOrigin, href: location.href }
 }
 
 function mapScriptError(e) {
@@ -779,6 +808,13 @@ function mapCdpError(message, method) {
   if (/Another debugger|already attached/i.test(text)) {
     return bridgeError('DEBUGGER_ALREADY_ATTACHED', text, 'Close DevTools on that tab first.')
   }
+  if (/Detached while handling command|Target closed|Session closed|Inspected target navigated/i.test(text)) {
+    return bridgeError(
+      'CDP_DETACHED',
+      `${method}: ${text}`,
+      'The document changed under the command. The call re-attaches and retries automatically; if it still fails, tabs.activate the tab and retry.',
+    )
+  }
   if (/Not attached|Debugger is not attached/i.test(text)) {
     return bridgeError('DEBUGGER_ATTACH_FAILED', text, 'Call debugger.attach again, then retry.')
   }
@@ -788,20 +824,39 @@ function mapCdpError(message, method) {
   return bridgeError('INTERNAL', `${method}: ${text}`, 'Retry the call; if it repeats, detach and attach the debugger.')
 }
 
-function cdp(tabId, method, params) {
+function cdp(tabId, method, params, options = {}) {
   touchIdle(tabId)
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : CDP_COMMAND_TIMEOUT_MS
   return new Promise((resolve, reject) => {
+    let settled = false
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+        if (settled) return
+        settled = true
+        reject(bridgeError(
+          'CDP_TIMEOUT',
+          `${method} did not answer within ${timeoutMs} ms`,
+          'The tab may be frozen or its renderer is being replaced. Activate it (tabs.activate) and retry.',
+        ))
+      }, timeoutMs)
+      : null
+    const settle = (fn, value) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      fn(value)
+    }
     try {
       chrome.debugger.sendCommand({ tabId }, method, params || {}, (result) => {
         const lastError = chrome.runtime.lastError
         if (lastError) {
-          reject(mapCdpError(lastError.message, method))
+          settle(reject, mapCdpError(lastError.message, method))
           return
         }
-        resolve(result)
+        settle(resolve, result)
       })
     } catch (e) {
-      reject(mapCdpError(String((e && e.message) || e), method))
+      settle(reject, mapCdpError(String((e && e.message) || e), method))
     }
   })
 }
@@ -909,6 +964,61 @@ async function detachDebugger(tabId, reason) {
   return { tabId, detached: true, reason: reason || 'explicit' }
 }
 
+/**
+ * Drop our own bookkeeping for a tab whose CDP session the browser already tore
+ * down. `chrome.debugger.getTargets()` can still report the tab as attached in
+ * that window (the record and the reality disagree), and then every later
+ * `ensureDebugger()` takes the "we already own it" path and sends commands into a
+ * dead session — which is how a capture used to hang instead of failing.
+ */
+async function forgetDebugger(tabId) {
+  clearIdle(tabId)
+  try {
+    await chrome.debugger.detach({ tabId })
+  } catch {
+    /* the session is gone already; the records are what need clearing */
+  }
+  const attachedTabs = await readAttachedTabs()
+  await writeAttachedTabs(attachedTabs.filter((id) => id !== tabId))
+  return { tabId }
+}
+
+/**
+ * Run one CDP-backed operation, re-attaching and retrying when the session is
+ * dropped mid-command.
+ *
+ * A navigation, a frozen renderer and a competing DevTools session all arrive as
+ * "Detached while handling command" or as a command that never calls back. Those
+ * are transient by nature, so the operation is worth running again — but only
+ * after the stale attach is forgotten, otherwise the retry hits the same dead
+ * session. Anything else is rethrown untouched.
+ *
+ * @param tabId - tab the operation targets.
+ * @param run - `(attempt) => Promise`; receives the 1-based attempt number.
+ * @param attempts - total tries, including the first.
+ */
+async function withReattach(tabId, run, attempts = CDP_RETRY_ATTEMPTS) {
+  let lastError = null
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await run(attempt)
+    } catch (e) {
+      lastError = e
+      const code = e && e.code
+      const retryable = code === 'CDP_DETACHED' || code === 'CDP_TIMEOUT' || code === 'DEBUGGER_ATTACH_FAILED'
+      if (!retryable || attempt === attempts) break
+      await forgetDebugger(tabId)
+      await sleep(80 * attempt)
+      try {
+        await ensureDebugger(tabId)
+      } catch {
+        /* the next attempt reports why attaching failed */
+      }
+    }
+  }
+  throw lastError
+}
+
 function ensureBuffers(tabId) {
   if (!state.consoleBuf.has(tabId)) state.consoleBuf.set(tabId, [])
   if (!state.netBuf.has(tabId)) state.netBuf.set(tabId, [])
@@ -988,7 +1098,17 @@ const HANDLERS = {
     if (Number.isInteger(ctx.params.windowId)) createInfo.windowId = ctx.params.windowId
     const tab = await chrome.tabs.create(createInfo)
     if (Number.isInteger(tab.id)) state.lastTabId = tab.id
-    return tab
+    // Normalised on purpose. The raw `chrome.tabs.Tab` carries `id`, but every
+    // other handler and the whole tool layer speak `tabId`; returning the raw
+    // object made `browser_navigate {newTab:true}` answer "in tab ?" and left the
+    // new tab out of the remembered state, so later calls hit the old tab.
+    return {
+      tabId: Number.isInteger(tab.id) ? tab.id : null,
+      windowId: Number.isInteger(tab.windowId) ? tab.windowId : null,
+      url: tab.url || tab.pendingUrl || url,
+      title: tab.title || '',
+      active: tab.active !== false,
+    }
   },
 
   'tabs.activate': async (ctx) => {
@@ -1058,12 +1178,34 @@ const HANDLERS = {
     if (!verdict.ok) throw bridgeError('UNSUPPORTED_PAGE', verdict.message, verdict.hint)
     const waitUntil = typeof ctx.params.waitUntil === 'string' ? ctx.params.waitUntil : 'none'
     const timeoutMs = clamp(ctx.params.timeoutMs, 0, 120_000, DEFAULT_REQUEST_TIMEOUT_MS)
+    const before = await getTab(tabId)
+    const beforeUrl = (before && (before.url || before.pendingUrl)) || ''
+    // Identity of the document on screen right now, so the readiness poll can
+    // tell it apart from the one the navigation is about to install.
+    const staleSample = waitUntil === 'none' ? null : await samplePage(tabId)
+    const staleOrigin = staleSample ? staleSample.timeOrigin : undefined
+    // Subscribe *before* awaiting the update. `chrome.tabs.update` resolves as
+    // soon as the navigation is accepted, while the old document is still the
+    // one in the tab — and already `complete`. Waiting on readyState alone
+    // therefore sampled the previous page and reported its URL and title as the
+    // result of this navigation.
+    const started = watchNavigationStart(tabId, beforeUrl, Math.min(timeoutMs || NAV_START_GRACE_MS, NAV_START_GRACE_MS))
     await chrome.tabs.update(tabId, { url })
     state.lastTabId = tabId
-    if (waitUntil === 'none') return { tabId, url, navigated: true, waited: 'none' }
-    const readyState = await waitForReadyState(tabId, waitUntil, timeoutMs)
+    const navigation = await started
+    if (waitUntil === 'none') return { tabId, url, navigated: true, waited: 'none', navigation }
+    const readyState = await waitForReadyState(tabId, waitUntil, timeoutMs, staleOrigin)
     const tab = await getTab(tabId)
-    return { tabId, url: (tab && (tab.url || tab.pendingUrl)) || url, title: (tab && tab.title) || '', readyState, waited: waitUntil }
+    return {
+      tabId,
+      // `pendingUrl` first: while a navigation is in flight it names the
+      // destination, whereas `url` still names the page being left.
+      url: (tab && (tab.pendingUrl || tab.url)) || url,
+      title: (tab && tab.title) || '',
+      readyState,
+      waited: waitUntil,
+      navigation,
+    }
   },
 
   'page.wait': async (ctx) => {
@@ -1401,9 +1543,21 @@ async function captureViewport(tabId, format, quality) {
 
   // CDP never needs focus, so it covers the inactive-tab case.
   try {
-    await ensureDebugger(tabId)
+    return await withReattach(tabId, async () => {
+      await ensureDebugger(tabId)
+      try {
+        await cdp(tabId, 'Page.enable', {})
+      } catch {
+        /* captureScreenshot works without Page.enable on most builds */
+      }
+      const shot = await cdp(tabId, 'Page.captureScreenshot', { format, quality, fromSurface: true })
+      const data = shot && typeof shot.data === 'string' ? shot.data : ''
+      if (!data) {
+        throw captureError || bridgeError('INTERNAL', 'Page.captureScreenshot returned no data', 'Retry once; if it repeats, reload the tab.')
+      }
+      return { dataUrl: `data:image/${format};base64,${data}`, via: 'cdp', bytes: Math.round((data.length * 3) / 4) }
+    })
   } catch (e) {
-    if (captureError) throw captureError
     if (e && e.code === 'CDP_DISABLED') {
       throw bridgeError(
         'CDP_DISABLED',
@@ -1413,38 +1567,30 @@ async function captureViewport(tabId, format, quality) {
           : 'Activate the tab (tabs.activate) so captureVisibleTab can see it, or grant the debugger permission in the popup.',
       )
     }
+    if (captureError) throw captureError
     throw e
   }
-  try {
-    await cdp(tabId, 'Page.enable', {})
-  } catch {
-    /* captureScreenshot works without Page.enable on most builds */
-  }
-  const shot = await cdp(tabId, 'Page.captureScreenshot', { format, quality, fromSurface: true })
-  const data = shot && typeof shot.data === 'string' ? shot.data : ''
-  if (!data) {
-    throw captureError || bridgeError('INTERNAL', 'Page.captureScreenshot returned no data', 'Retry once; if it repeats, reload the tab.')
-  }
-  return { dataUrl: `data:image/${format};base64,${data}`, via: 'cdp', bytes: Math.round((data.length * 3) / 4) }
 }
 
 async function captureFullPage(tabId, format, quality) {
   await assertInjectable(tabId)
   await ensureDebugger(tabId)
-  try {
-    await cdp(tabId, 'Page.enable', {})
-  } catch {
-    /* ignore */
-  }
-  const shot = await cdp(tabId, 'Page.captureScreenshot', {
-    format,
-    quality,
-    captureBeyondViewport: true,
-    fromSurface: true,
+  return withReattach(tabId, async () => {
+    try {
+      await cdp(tabId, 'Page.enable', {})
+    } catch {
+      /* ignore */
+    }
+    const shot = await cdp(tabId, 'Page.captureScreenshot', {
+      format,
+      quality,
+      captureBeyondViewport: true,
+      fromSurface: true,
+    })
+    const data = shot && typeof shot.data === 'string' ? shot.data : ''
+    if (!data) throw bridgeError('INTERNAL', 'Page.captureScreenshot returned no data', 'Retry once; if it repeats, reload the tab.')
+    return { dataUrl: `data:image/${format};base64,${data}`, via: 'cdp-fullpage', bytes: Math.round((data.length * 3) / 4) }
   })
-  const data = shot && typeof shot.data === 'string' ? shot.data : ''
-  if (!data) throw bridgeError('INTERNAL', 'Page.captureScreenshot returned no data', 'Retry once; if it repeats, reload the tab.')
-  return { dataUrl: `data:image/${format};base64,${data}`, via: 'cdp-fullpage', bytes: Math.round((data.length * 3) / 4) }
 }
 
 function dataUrlBytes(dataUrl) {
@@ -1737,15 +1883,86 @@ function parseKeyCombo(combo) {
   return null
 }
 
-async function waitForReadyState(tabId, waitUntil, timeoutMs) {
+/**
+ * How long `page.navigate` waits for the new navigation to become visible
+ * before it trusts the current document. Same-document navigations (a hash
+ * change) and instant cache hits never fire `status: 'loading'`, so this is a
+ * grace period, not an error.
+ */
+const NAV_START_GRACE_MS = 4_000
+
+/**
+ * Resolve as soon as `tabId` starts a navigation away from `beforeUrl`.
+ *
+ * The listener must exist before `chrome.tabs.update` is awaited: the update
+ * promise resolves before the new document commits, and a listener attached
+ * afterwards misses the event entirely.
+ *
+ * @returns `'loading' | 'url' | 'timeout' | 'unavailable'`.
+ */
+function watchNavigationStart(tabId, beforeUrl, graceMs) {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer = null
+    const finish = (reason) => {
+      if (settled) return
+      settled = true
+      try { chrome.tabs.onUpdated.removeListener(onUpdated) } catch { /* worker torn down */ }
+      if (timer) clearTimeout(timer)
+      resolve(reason)
+    }
+    const onUpdated = (id, info, tab) => {
+      if (id !== tabId) return
+      if (info && info.status === 'loading') return finish('loading')
+      const next = (info && info.url) || (tab && (tab.url || tab.pendingUrl)) || ''
+      if (next && next !== beforeUrl) finish('url')
+    }
+    try {
+      chrome.tabs.onUpdated.addListener(onUpdated)
+    } catch {
+      return finish('unavailable')
+    }
+    timer = setTimeout(() => finish('timeout'), Math.max(200, graceMs))
+  })
+}
+
+/**
+ * One scriptable sample of the tab's current document.
+ *
+ * `timeOrigin` identifies the document itself: the one being replaced keeps
+ * answering `complete` while the new navigation commits, and only its origin
+ * value tells the two apart (a URL comparison cannot — a reload keeps the URL).
+ *
+ * @returns `{ readyState, timeOrigin, href }`, or null when the tab is not
+ * scriptable right now.
+ */
+async function samplePage(tabId) {
+  try {
+    const results = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func: readyStateInPage })
+    const sample = Array.isArray(results) && results[0] ? results[0].result : null
+    if (!sample || typeof sample !== 'object') return null
+    return sample
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Poll until the tab reaches `waitUntil`.
+ *
+ * @param staleOrigin - `timeOrigin` of the document that was showing when the
+ *   navigation started; samples from it are the *previous* page and are ignored.
+ */
+async function waitForReadyState(tabId, waitUntil, timeoutMs, staleOrigin) {
   const started = Date.now()
   for (;;) {
-    try {
-      const results = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func: readyStateInPage })
-      const readyState = Array.isArray(results) && results[0] ? results[0].result : ''
-      if (waitUntil === 'domcontentloaded' ? readyState !== 'loading' : readyState === 'complete') return readyState
-    } catch {
-      /* the document is between two navigations; keep polling */
+    const sample = await samplePage(tabId)
+    if (sample) {
+      const settled = waitUntil === 'domcontentloaded'
+        ? sample.readyState !== 'loading'
+        : sample.readyState === 'complete'
+      const sameDocument = Number.isFinite(staleOrigin) && sample.timeOrigin === staleOrigin
+      if (settled && !sameDocument) return sample.readyState
     }
     if (Date.now() - started >= timeoutMs) {
       throw bridgeError('TIMEOUT', `page.navigate did not reach ${waitUntil} within ${timeoutMs} ms`, 'Pass waitUntil:"none" and poll page.wait instead.')
