@@ -1339,7 +1339,8 @@
         return { op, selector: cssPath(el), before, chars: html.length, changed: true };
       }
       case "setAttr": {
-        if (typeof p2.attr !== "string" || !p2.attr) return fail("BAD_REQUEST", "setAttr needs attr", 'Pass attr, e.g. "aria-expanded" or "data-state".');
+        if (typeof p2.attr !== "string" || !p2.attr)
+          return fail("BAD_REQUEST", "setAttr needs attr", 'Pass attr, e.g. "aria-expanded" or "data-state".');
         const target = resolveElement(p2);
         if (target.error) return target.error;
         const el = target.el;
@@ -1348,7 +1349,8 @@
         return { op, selector: cssPath(el), attr: p2.attr, before, value: el.getAttribute(p2.attr), changed: true };
       }
       case "removeAttr": {
-        if (typeof p2.attr !== "string" || !p2.attr) return fail("BAD_REQUEST", "removeAttr needs attr", 'Pass attr, e.g. "disabled" or "aria-hidden".');
+        if (typeof p2.attr !== "string" || !p2.attr)
+          return fail("BAD_REQUEST", "removeAttr needs attr", 'Pass attr, e.g. "disabled" or "aria-hidden".');
         const target = resolveElement(p2);
         if (target.error) return target.error;
         const el = target.el;
@@ -1357,7 +1359,8 @@
         return { op, selector: cssPath(el), attr: p2.attr, before, removed: before !== null, changed: before !== null };
       }
       case "setStyle": {
-        if (typeof p2.prop !== "string" || !p2.prop) return fail("BAD_REQUEST", "setStyle needs prop", 'Pass prop, e.g. "color", "display" or "opacity".');
+        if (typeof p2.prop !== "string" || !p2.prop)
+          return fail("BAD_REQUEST", "setStyle needs prop", 'Pass prop, e.g. "color", "display" or "opacity".');
         const target = resolveElement(p2);
         if (target.error) return target.error;
         const el = target.el;

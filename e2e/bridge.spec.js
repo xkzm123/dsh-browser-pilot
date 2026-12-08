@@ -222,34 +222,18 @@ test('S5 page.screenshot returns real image bytes and debugger.status reports th
 test('S6 page.query edits the live DOM without needing the debugger', async ({ harness, fixtureTab }) => {
   const { tabId, page } = fixtureTab
 
-  const text = await harness.call(
-    'page.query',
-    { op: 'setText', selector: '#heading', value: 'edited by page.query' },
-    { tabId },
-  )
+  const text = await harness.call('page.query', { op: 'setText', selector: '#heading', value: 'edited by page.query' }, { tabId })
   expect(text.changed).toBe(true)
   expect(text.before).toBe('DSH E2E Fixture')
 
-  const attr = await harness.call(
-    'page.query',
-    { op: 'setAttr', selector: '#count', attr: 'data-state', value: 'hot' },
-    { tabId },
-  )
+  const attr = await harness.call('page.query', { op: 'setAttr', selector: '#count', attr: 'data-state', value: 'hot' }, { tabId })
   expect(attr.changed).toBe(true)
   expect(attr.before).toBe(null)
 
-  const styled = await harness.call(
-    'page.query',
-    { op: 'setStyle', selector: '#count', prop: 'color', value: 'rgb(4, 5, 6)' },
-    { tabId },
-  )
+  const styled = await harness.call('page.query', { op: 'setStyle', selector: '#count', prop: 'color', value: 'rgb(4, 5, 6)' }, { tabId })
   expect(styled.changed).toBe(true)
 
-  const dropped = await harness.call(
-    'page.query',
-    { op: 'removeAttr', selector: '#count', attr: 'data-state' },
-    { tabId },
-  )
+  const dropped = await harness.call('page.query', { op: 'removeAttr', selector: '#count', attr: 'data-state' }, { tabId })
   expect(dropped.removed).toBe(true)
 
   const removed = await harness.call('page.query', { op: 'remove', selector: '#intro' }, { tabId })

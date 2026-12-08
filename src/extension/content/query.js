@@ -209,7 +209,8 @@ export function queryOp(params) {
       return { op, selector: cssPath(el), before, chars: html.length, changed: true }
     }
     case 'setAttr': {
-      if (typeof p.attr !== 'string' || !p.attr) return fail('BAD_REQUEST', 'setAttr needs attr', 'Pass attr, e.g. "aria-expanded" or "data-state".')
+      if (typeof p.attr !== 'string' || !p.attr)
+        return fail('BAD_REQUEST', 'setAttr needs attr', 'Pass attr, e.g. "aria-expanded" or "data-state".')
       const target = resolveElement(p)
       if (target.error) return target.error
       const el = target.el
@@ -218,7 +219,8 @@ export function queryOp(params) {
       return { op, selector: cssPath(el), attr: p.attr, before, value: el.getAttribute(p.attr), changed: true }
     }
     case 'removeAttr': {
-      if (typeof p.attr !== 'string' || !p.attr) return fail('BAD_REQUEST', 'removeAttr needs attr', 'Pass attr, e.g. "disabled" or "aria-hidden".')
+      if (typeof p.attr !== 'string' || !p.attr)
+        return fail('BAD_REQUEST', 'removeAttr needs attr', 'Pass attr, e.g. "disabled" or "aria-hidden".')
       const target = resolveElement(p)
       if (target.error) return target.error
       const el = target.el
@@ -227,7 +229,8 @@ export function queryOp(params) {
       return { op, selector: cssPath(el), attr: p.attr, before, removed: before !== null, changed: before !== null }
     }
     case 'setStyle': {
-      if (typeof p.prop !== 'string' || !p.prop) return fail('BAD_REQUEST', 'setStyle needs prop', 'Pass prop, e.g. "color", "display" or "opacity".')
+      if (typeof p.prop !== 'string' || !p.prop)
+        return fail('BAD_REQUEST', 'setStyle needs prop', 'Pass prop, e.g. "color", "display" or "opacity".')
       const target = resolveElement(p)
       if (target.error) return target.error
       const el = target.el
