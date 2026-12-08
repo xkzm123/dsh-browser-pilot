@@ -39,7 +39,7 @@ DSH 会话 ── tools ──▶ 插件（回环 WebSocket 服务，127.0.0.1:1
 ## 安装（三段）
 
 1. **插件进 DSH**：`npm pack` 后替换 profile 里的包目录，完整退出 DSH 再打开 —— 见 [README.zh.md §2](README.zh.md)。
-2. **扩展进 Edge**：`edge://extensions` → 开发人员模式 → 加载解压缩的扩展 → 选本仓库的 `extension/` 目录。扩展 ID 由 `manifest.key` 固定，白名单默认认得它。
+2. **扩展进 Edge**：`edge://extensions` → 开发人员模式 → 加载解压缩的扩展 → 选本仓库的 `extension/` 目录（仓库里就是构建好的产物，不用先编译）。扩展 ID 由 `manifest.key` 固定，白名单默认认得它。
 3. **配对**：设置 → 浏览器领航员 → **一键获取配对串**，粘进扩展弹窗，保存。
 
 ## 安全边界
@@ -51,13 +51,19 @@ DSH 会话 ── tools ──▶ 插件（回环 WebSocket 服务，127.0.0.1:1
 ## 开发
 
 ```bash
-npm test        # 155 个测试（含扩展 service worker 启动回归）
-npm run verify  # 29 项 MV3 扩展静态检查
+npm run build        # src/ → extension/ + lib/client.js（esbuild）
+npm test             # 165 个单测 / mock 端到端（node:test）
+npm run typecheck    # tsc --noEmit（checkJs，@types/chrome + @types/node）
+npm run lint         # Biome lint + 格式
+npm run verify       # 构建产物新鲜度 + MV3 契约 + 方法表/错误码覆盖
+npm run e2e          # Playwright：真实 Edge/Chrome 加载扩展跑 S1–S5
 ```
 
-真机验收：[references/agent-checks.md](references/agent-checks.md) —— 给 agent 跑的验收协议（P 预检 + T1–T11 用例 + 断言表达式 + 结论表），在新会话里说「按 agent-checks.md 跑一遍验收」即可。
+源码在 `src/`（service worker 按职责拆分、content script 模块化、设置页是 JSX + CSS），`extension/` 与 `lib/client.js` 是提交进仓库的构建产物，用户侧依旧零构建。版本号只在 `package.json` 手写一次，其余由 `npm run build` 注入。
 
-零构建、零 eval：`lib/` 是纯 ESM，`extension/` 直接是加载目录；截图靠 `python scripts/make-popup-shots.py` 从真实 popup HTML 渲染，图标靠 `python scripts/make-icons.py`。
+真机验收：[references/agent-checks.md](references/agent-checks.md) —— 给 agent 跑的验收协议（P 预检 + T1–T11 用例 + 断言表达式 + 结论表）；无人值守回归用 `npm run e2e`。
+
+零 eval：`lib/` 是纯 ESM；截图靠 `python scripts/make-popup-shots.py` 从真实 popup HTML 渲染，图标靠 `python scripts/make-icons.py`（这两个是发版期的一次性工具，不参与构建）。
 
 ## License
 

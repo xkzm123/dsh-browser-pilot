@@ -11,9 +11,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
+import { resolveConfig } from '../lib/index.js'
 import { createRouter } from '../lib/router.js'
 import { registerTools } from '../lib/tools.js'
-import { resolveConfig } from '../lib/index.js'
 import { openClient, startServer } from './helpers/mock-client.js'
 
 /** A fake host context that records the registered tools. */
@@ -40,8 +40,26 @@ function answerFor(frame) {
     case 'tabs.list':
       return {
         tabs: [
-          { tabId: 1, windowId: 10, url: 'https://example.com/', title: 'Example', active: true, index: 1, audible: false, discarded: false },
-          { tabId: 2, windowId: 10, url: 'https://example.com/next', title: 'Next', active: false, index: 2, audible: false, discarded: false },
+          {
+            tabId: 1,
+            windowId: 10,
+            url: 'https://example.com/',
+            title: 'Example',
+            active: true,
+            index: 1,
+            audible: false,
+            discarded: false,
+          },
+          {
+            tabId: 2,
+            windowId: 10,
+            url: 'https://example.com/next',
+            title: 'Next',
+            active: false,
+            index: 2,
+            audible: false,
+            discarded: false,
+          },
         ],
       }
     case 'tabs.get':
@@ -55,7 +73,13 @@ function answerFor(frame) {
     case 'page.navigate':
       return { url: params.url, title: 'Navigated', reused: false }
     case 'page.info':
-      return { url: 'https://example.com/', title: 'Example', readyState: 'complete', viewport: { width: 800, height: 600, dpr: 1 }, scroll: { x: 0, y: 0 } }
+      return {
+        url: 'https://example.com/',
+        title: 'Example',
+        readyState: 'complete',
+        viewport: { width: 800, height: 600, dpr: 1 },
+        scroll: { x: 0, y: 0 },
+      }
     case 'page.text':
       return { text: 'hello world', chars: 11, truncated: false }
     case 'page.html':
@@ -64,8 +88,26 @@ function answerFor(frame) {
       return {
         generation: 1,
         nodes: [
-          { ref: 'e1', role: 'button', name: 'Go', tag: 'button', selector: '#go', visible: true, disabled: false, rect: { x: 0, y: 0, w: 10, h: 10 } },
-          { ref: 'e2', role: 'textbox', name: 'Search', tag: 'input', selector: '#q', visible: true, disabled: false, rect: { x: 0, y: 20, w: 100, h: 20 } },
+          {
+            ref: 'e1',
+            role: 'button',
+            name: 'Go',
+            tag: 'button',
+            selector: '#go',
+            visible: true,
+            disabled: false,
+            rect: { x: 0, y: 0, w: 10, h: 10 },
+          },
+          {
+            ref: 'e2',
+            role: 'textbox',
+            name: 'Search',
+            tag: 'input',
+            selector: '#q',
+            visible: true,
+            disabled: false,
+            rect: { x: 0, y: 20, w: 100, h: 20 },
+          },
         ],
       }
     case 'page.query':
@@ -73,7 +115,10 @@ function answerFor(frame) {
         // Real shape from content/dom-actions.js: { element, ancestors }.
         return {
           element: { tag: 'button', role: 'button', name: 'Go', selector: '#go', rect: { x: 0, y: 0, w: 10, h: 10 } },
-          ancestors: [{ depth: 0, tag: 'button', name: 'Go', selector: '#go' }, { depth: 1, tag: 'div', name: '', selector: 'main' }],
+          ancestors: [
+            { depth: 0, tag: 'button', name: 'Go', selector: '#go' },
+            { depth: 1, tag: 'div', name: '', selector: 'main' },
+          ],
         }
       }
       return { value: 'ok' }
@@ -93,7 +138,13 @@ function answerFor(frame) {
       return { files: Array.isArray(params.files) ? params.files.length : 0 }
     case 'page.screenshot':
       // The real extension answers with a data URL, not bare base64.
-      return { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', width: 1, height: 1, format: params.format ?? 'png', fullPage: Boolean(params.fullPage) }
+      return {
+        dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+        width: 1,
+        height: 1,
+        format: params.format ?? 'png',
+        fullPage: Boolean(params.fullPage),
+      }
     case 'page.pixel':
       return { props: { color: 'rgb(0, 0, 0)', backgroundColor: 'rgb(255, 255, 255)' } }
     case 'page.wait':
@@ -119,7 +170,14 @@ function answerFor(frame) {
       const steps = Array.isArray(params.steps) ? params.steps : []
       // `n` is 0-based here on purpose: it is what the extension sends, and the
       // tool layer has to present the same step as [1].
-      return { steps: steps.map((step, index) => ({ n: index, ok: true, ms: 1, result: answerFor({ method: step.method, params: step.params ?? {} }) })) }
+      return {
+        steps: steps.map((step, index) => ({
+          n: index,
+          ok: true,
+          ms: 1,
+          result: answerFor({ method: step.method, params: step.params ?? {} }),
+        })),
+      }
     }
     default:
       return { ok: true }
@@ -168,19 +226,47 @@ describe('tools over a mock extension', () => {
   })
 
   after(() => {
-    try { client?.ws.close() } catch { /* closed */ }
-    try { server?.dispose() } catch { /* closed */ }
-    try { fs.rmSync(uploadRoot, { recursive: true, force: true }) } catch { /* best effort */ }
+    try {
+      client?.ws.close()
+    } catch {
+      /* closed */
+    }
+    try {
+      server?.dispose()
+    } catch {
+      /* closed */
+    }
+    try {
+      fs.rmSync(uploadRoot, { recursive: true, force: true })
+    } catch {
+      /* best effort */
+    }
   })
 
   it('registers exactly the 22 documented tools', () => {
     const expected = [
-      'browser_use', 'browser_windows', 'browser_page_info', 'browser_tabs',
-      'browser_switch_tab', 'browser_navigate', 'browser_snapshot', 'browser_get_text',
-      'browser_click_element', 'browser_click_text', 'browser_type_text',
-      'browser_press_key', 'browser_scroll', 'browser_screenshot', 'browser_pixel',
-      'browser_element_at', 'browser_wait_for', 'browser_run_js',
-      'browser_page_query', 'browser_batch', 'browser_upload', 'browser_status',
+      'browser_use',
+      'browser_windows',
+      'browser_page_info',
+      'browser_tabs',
+      'browser_switch_tab',
+      'browser_navigate',
+      'browser_snapshot',
+      'browser_get_text',
+      'browser_click_element',
+      'browser_click_text',
+      'browser_type_text',
+      'browser_press_key',
+      'browser_scroll',
+      'browser_screenshot',
+      'browser_pixel',
+      'browser_element_at',
+      'browser_wait_for',
+      'browser_run_js',
+      'browser_page_query',
+      'browser_batch',
+      'browser_upload',
+      'browser_status',
     ]
     assert.deepEqual([...registry.keys()].sort(), expected.sort())
   })
@@ -210,7 +296,15 @@ describe('tools over a mock extension', () => {
     ['browser_element_at', { x: 10, y: 10 }],
     ['browser_wait_for', { selector: '#go', timeoutSec: 2 }],
     ['browser_page_query', { op: 'text' }],
-    ['browser_batch', { steps: JSON.stringify([{ method: 'page.text', params: {} }, { method: 'page.click', params: { selector: '#go' } }]) }],
+    [
+      'browser_batch',
+      {
+        steps: JSON.stringify([
+          { method: 'page.text', params: {} },
+          { method: 'page.click', params: { selector: '#go' } },
+        ]),
+      },
+    ],
     ['browser_status', {}],
   ]
 
@@ -251,10 +345,7 @@ describe('tools over a mock extension', () => {
 
   it('refuses a sensitive step inside a batch without the acknowledgement', async () => {
     const tool = registry.get('browser_batch')
-    await assert.rejects(
-      tool.execute({ steps: JSON.stringify([{ method: 'page.cookies', params: {} }]) }, {}),
-      /GUARD_BLOCKED/,
-    )
+    await assert.rejects(tool.execute({ steps: JSON.stringify([{ method: 'page.cookies', params: {} }]) }, {}), /GUARD_BLOCKED/)
   })
 
   it('refuses an upload outside the configured root', async () => {
@@ -265,14 +356,8 @@ describe('tools over a mock extension', () => {
   })
 
   it('refuses a restricted navigation target before it reaches the browser', async () => {
-    await assert.rejects(
-      registry.get('browser_navigate').execute({ url: 'chrome://settings' }, {}),
-      /GUARD_BLOCKED/,
-    )
-    await assert.rejects(
-      registry.get('browser_navigate').execute({ url: 'file:///C:/Windows/win.ini' }, {}),
-      /GUARD_BLOCKED/,
-    )
+    await assert.rejects(registry.get('browser_navigate').execute({ url: 'chrome://settings' }, {}), /GUARD_BLOCKED/)
+    await assert.rejects(registry.get('browser_navigate').execute({ url: 'file:///C:/Windows/win.ini' }, {}), /GUARD_BLOCKED/)
   })
 
   it('keeps the tab opened with newTab as the remembered target', async () => {
@@ -281,7 +366,9 @@ describe('tools over a mock extension', () => {
     assert.equal(value.text, 'opened https://example.com/ in tab 3')
 
     await registry.get('browser_get_text').execute({}, {})
-    const text = client.frames.filter((frame) => frame.type === 'req').slice(seen)
+    const text = client.frames
+      .filter((frame) => frame.type === 'req')
+      .slice(seen)
       .find((frame) => frame.method === 'page.text')
     // Without this the next call silently acted on whatever tab was current
     // before, which is how a snapshot used to describe the *old* page.
@@ -290,9 +377,8 @@ describe('tools over a mock extension', () => {
 
   it('accepts the raw chrome.tabs.Tab an older extension returned', async () => {
     const previous = responder
-    responder = (frame) => (frame.method === 'tabs.open'
-      ? { id: 7, windowId: 10, url: frame.params.url, title: 'Legacy' }
-      : previous(frame))
+    responder = (frame) =>
+      frame.method === 'tabs.open' ? { id: 7, windowId: 10, url: frame.params.url, title: 'Legacy' } : previous(frame)
     try {
       const value = await registry.get('browser_navigate').execute({ url: 'https://example.com', newTab: true }, {})
       assert.equal(value.text, 'opened https://example.com/ in tab 7')
@@ -302,10 +388,7 @@ describe('tools over a mock extension', () => {
   })
 
   it('echoes each successful batch step payload and numbers steps from 1', async () => {
-    const value = await registry.get('browser_batch').execute(
-      { steps: JSON.stringify([{ method: 'debugger.status', params: {} }]) },
-      {},
-    )
+    const value = await registry.get('browser_batch').execute({ steps: JSON.stringify([{ method: 'debugger.status', params: {} }]) }, {})
     assert.match(value.text, /ok +\[1\] /)
     // `debugger.*` has no dedicated tool, so a batch is the only way an agent can
     // read it: dropping the payload made that state unobservable.
@@ -323,10 +406,9 @@ describe('tools over a mock extension', () => {
     try {
       await registry.get('browser_screenshot').execute({ fullPage: true, file: path.join(uploadRoot, 'named.png') }, {})
       await registry.get('browser_screenshot').execute({ fullPage: true, file: path.join(uploadRoot, 'named.jpg') }, {})
-      const forced = await registry.get('browser_screenshot').execute(
-        { fullPage: true, format: 'png', file: path.join(uploadRoot, 'forced.jpg') },
-        {},
-      )
+      const forced = await registry
+        .get('browser_screenshot')
+        .execute({ fullPage: true, format: 'png', file: path.join(uploadRoot, 'forced.jpg') }, {})
       // fullPage defaults to JPEG; writing that into `named.png` was the bug.
       assert.equal(seen[0]?.format, 'png')
       assert.equal(seen[1]?.format, 'jpeg')
@@ -364,10 +446,19 @@ describe('tools over a mock extension', () => {
     try {
       await assert.rejects(registry.get('browser_run_js').execute({ code: '1' }, {}), /GUARD_BLOCKED/)
       await assert.rejects(registry.get('browser_page_query').execute({ op: 'cookies' }, {}), /GUARD_BLOCKED/)
-      const entries = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8')
-        .trim().split('\n').map((line) => JSON.parse(line))
-      assert.ok(entries.some((e) => e.action === 'page.runJs' && e.verdict === 'deny'), 'no runJs refusal was recorded')
-      assert.ok(entries.some((e) => e.action === 'page.cookies' && e.verdict === 'deny'), 'no cookie refusal was recorded')
+      const entries = fs
+        .readFileSync(path.join(dir, 'audit.log'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+      assert.ok(
+        entries.some((e) => e.action === 'page.runJs' && e.verdict === 'deny'),
+        'no runJs refusal was recorded',
+      )
+      assert.ok(
+        entries.some((e) => e.action === 'page.cookies' && e.verdict === 'deny'),
+        'no cookie refusal was recorded',
+      )
     } finally {
       if (previousEnv === undefined) delete process.env.DSH_BROWSER_PILOT_STATE_DIR
       else process.env.DSH_BROWSER_PILOT_STATE_DIR = previousEnv

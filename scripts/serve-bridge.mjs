@@ -15,9 +15,9 @@
  */
 
 import { parseArgs } from 'node:util'
-import { createWsServer } from '../lib/ws-server.js'
-import { loadOrCreateToken, tokenPath, writeToken } from '../lib/token.js'
 import { PROTOCOL_VERSION, SERVER_VERSION } from '../lib/protocol.js'
+import { loadOrCreateToken, tokenPath, writeToken } from '../lib/token.js'
+import { createWsServer } from '../lib/ws-server.js'
 
 const { values } = parseArgs({
   options: {
@@ -42,14 +42,20 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error(`invalid --port: ${values.port}`)
   process.exit(2)
 }
-const ids = values.ids.split(',').map((id) => id.trim()).filter((id) => id !== '')
+const ids = values.ids
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id !== '')
 const token = values.rotate ? writeToken() : loadOrCreateToken()
 
-const server = createWsServer({
-  wsPort: port,
-  token,
-  allowedExtensionIds: ids,
-}, { logger: console })
+const server = createWsServer(
+  {
+    wsPort: port,
+    token,
+    allowedExtensionIds: ids,
+  },
+  { logger: console },
+)
 
 server.events.on('connect', ({ clientId, hello }) => {
   console.log(`[connect] ${clientId} ${hello.browser}/${hello.version} caps=${hello.capabilities.join(',') || 'none'}`)
@@ -68,9 +74,11 @@ const info = await server.ready
 console.log(`dsh-browser-pilot dev server · protocol ${PROTOCOL_VERSION} · ${SERVER_VERSION}`)
 console.log(`listening on 127.0.0.1:${info.port}`)
 console.log(`pairing: ${info.pairing}`)
-console.log(ids.length > 0
-  ? `allowed extension ids: ${ids.join(', ')}`
-  : 'allowed extension ids: (empty — any chrome-extension:// origin, token still required)')
+console.log(
+  ids.length > 0
+    ? `allowed extension ids: ${ids.join(', ')}`
+    : 'allowed extension ids: (empty — any chrome-extension:// origin, token still required)',
+)
 console.log('paste the pairing string into the extension popup; Ctrl+C stops the server')
 
 const stop = () => {

@@ -57,7 +57,14 @@ body {
   padding: 14px 14px 10px;
   background: var(--bg);
   color: var(--fg);
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', Roboto, sans-serif;
+  font:
+    13px / 1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "Microsoft YaHei UI",
+    "PingFang SC",
+    Roboto,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -106,20 +113,22 @@ body {
   background: var(--idle);
   flex: 0 0 auto;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--idle) 18%, transparent);
-  transition: background 150ms ease, box-shadow 150ms ease;
+  transition:
+    background 150ms ease,
+    box-shadow 150ms ease;
 }
 
-.dot[data-state='ok'] {
+.dot[data-state="ok"] {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent);
 }
 
-.dot[data-state='warn'] {
+.dot[data-state="warn"] {
   background: var(--warn);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 20%, transparent);
 }
 
-.dot[data-state='error'] {
+.dot[data-state="error"] {
   background: var(--error);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent);
 }
@@ -139,25 +148,25 @@ body {
   animation: toast-in 140ms ease-out;
 }
 
-.toast[data-kind='ok'] {
+.toast[data-kind="ok"] {
   border-color: color-mix(in srgb, var(--ok) 34%, transparent);
   background: var(--ok-soft);
   color: var(--ok);
 }
 
-.toast[data-kind='warn'] {
+.toast[data-kind="warn"] {
   border-color: color-mix(in srgb, var(--warn) 34%, transparent);
   background: var(--warn-soft);
   color: var(--warn);
 }
 
-.toast[data-kind='error'] {
+.toast[data-kind="error"] {
   border-color: color-mix(in srgb, var(--error) 34%, transparent);
   background: var(--error-soft);
   color: var(--error);
 }
 
-.toast[data-kind='info'] {
+.toast[data-kind="info"] {
   color: var(--muted);
 }
 
@@ -218,13 +227,13 @@ body {
   white-space: nowrap;
 }
 
-.tag[data-state='ok'] {
+.tag[data-state="ok"] {
   border-color: color-mix(in srgb, var(--ok) 30%, transparent);
   background: var(--ok-soft);
   color: var(--ok);
 }
 
-.tag[data-state='warn'] {
+.tag[data-state="warn"] {
   border-color: color-mix(in srgb, var(--warn) 30%, transparent);
   background: var(--warn-soft);
   color: var(--warn);
@@ -242,7 +251,7 @@ body {
   margin-top: 8px;
 }
 
-input[type='text'] {
+input[type="text"] {
   flex: 1;
   min-width: 0;
   padding: 7px 9px;
@@ -253,14 +262,16 @@ input[type='text'] {
   border: 1px solid var(--line);
   border-radius: 7px;
   outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
-input[type='text']::placeholder {
+input[type="text"]::placeholder {
   color: var(--idle);
 }
 
-input[type='text']:focus-visible {
+input[type="text"]:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
@@ -275,7 +286,10 @@ button {
   border-radius: 7px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 120ms ease, background 120ms ease, opacity 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    opacity 120ms ease;
 }
 
 @media (hover: hover) {
@@ -342,7 +356,7 @@ button.busy {
 }
 
 .hint code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   font-size: 11px;
   padding: 1px 4px;
   border-radius: 4px;
@@ -351,7 +365,7 @@ button.busy {
 }
 
 .hint.mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   min-height: 15px;
   word-break: break-word;
 }
@@ -367,5 +381,5 @@ button.busy {
   padding-top: 8px;
   font-size: 10px;
   color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }

@@ -1,7 +1,7 @@
 {
   "name": "dsh-browser-pilot",
-  "version": "2.2.2",
-  "description": "Drive the browser the user already has open, from a DeepSeek Harness session: read the page, click by ref or selector, fill React-controlled inputs, wait for state, screenshot, and read cookies or run JavaScript behind explicit opt-ins. An MV3 extension talks to a loopback WebSocket server inside the plugin (127.0.0.1 only, token-gated, Origin-whitelisted); on Windows a UI Automation engine remains available as a capability subset. No remote debugging port, no browser restart, no build step.",
+  "version": "2.3.0",
+  "description": "Drive the browser the user already has open, from a DeepSeek Harness session: read the page, click by ref or selector, fill React-controlled inputs, wait for state, screenshot, and read cookies or run JavaScript behind explicit opt-ins. An MV3 extension talks to a loopback WebSocket server inside the plugin (127.0.0.1 only, token-gated, Origin-whitelisted); on Windows a UI Automation engine remains available as a capability subset. No remote debugging port, no browser restart, no build step for users: the shipped extension/ and lib/client.js are prebuilt.",
   "license": "MIT",
   "author": "xkzm123",
   "type": "module",
@@ -30,10 +30,18 @@
     }
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
     "test": "node --test \"tests/*.test.js\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
     "verify": "node scripts/verify-extension.mjs",
+    "e2e": "playwright test --config e2e/playwright.config.js",
     "bench": "node tests/bench.mjs",
-    "serve": "node scripts/serve-bridge.mjs"
+    "serve": "node scripts/serve-bridge.mjs",
+    "prepublishOnly": "npm run build && npm run verify && npm test"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -68,5 +76,14 @@
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1",
     "@deepseek-ai/schemastery": "^3.18.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
+    "typescript": "^5.9.3"
   }
 }

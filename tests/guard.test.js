@@ -46,7 +46,11 @@ before(() => {
 })
 
 after(() => {
-  try { fs.rmSync(tmp, { recursive: true, force: true }) } catch { /* best effort */ }
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  } catch {
+    /* best effort */
+  }
 })
 
 describe('classifyUrl', () => {
@@ -56,7 +60,13 @@ describe('classifyUrl', () => {
   })
 
   it('refuses browser-internal pages', () => {
-    for (const url of ['chrome://settings', 'edge://flags', 'about:blank', 'chrome-extension://abc/popup.html', 'view-source:https://a.com']) {
+    for (const url of [
+      'chrome://settings',
+      'edge://flags',
+      'about:blank',
+      'chrome-extension://abc/popup.html',
+      'view-source:https://a.com',
+    ]) {
       const verdict = classifyUrl(url)
       assert.equal(verdict.ok, false, url)
       assert.equal(verdict.kind, 'restricted', url)
@@ -87,37 +97,56 @@ describe('navigation', () => {
 
   it('refuses file:// and javascript:', () => {
     for (const url of ['file:///C:/Windows/win.ini', 'javascript:alert(1)', 'data:text/html,hi']) {
-      assert.throws(() => assertNavigable(url), (error) => error.code === 'GUARD_BLOCKED', url)
+      assert.throws(
+        () => assertNavigable(url),
+        (error) => error.code === 'GUARD_BLOCKED',
+        url,
+      )
     }
   })
 
   it('refuses a relative URL with an actionable hint', () => {
-    assert.throws(() => assertNavigable('/search?q=1'), (error) => {
-      assert.equal(error.code, 'GUARD_BLOCKED')
-      assert.match(error.hint, /http/)
-      return true
-    })
+    assert.throws(
+      () => assertNavigable('/search?q=1'),
+      (error) => {
+        assert.equal(error.code, 'GUARD_BLOCKED')
+        assert.match(error.hint, /http/)
+        return true
+      },
+    )
   })
 
   it('refuses a page-level call on a restricted tab', () => {
-    assert.throws(() => assertScriptable('chrome://settings'), (error) => error.code === 'UNSUPPORTED_PAGE')
+    assert.throws(
+      () => assertScriptable('chrome://settings'),
+      (error) => error.code === 'UNSUPPORTED_PAGE',
+    )
     assert.doesNotThrow(() => assertScriptable('https://example.com'))
   })
 })
 
 describe('guardRequest', () => {
   it('requires allowSensitive for cookies and storage', () => {
-    assert.throws(() => guardRequest('page.cookies', {}), (error) => error.code === 'GUARD_BLOCKED')
-    assert.throws(() => guardRequest('page.storage', {}), (error) => error.code === 'GUARD_BLOCKED')
+    assert.throws(
+      () => guardRequest('page.cookies', {}),
+      (error) => error.code === 'GUARD_BLOCKED',
+    )
+    assert.throws(
+      () => guardRequest('page.storage', {}),
+      (error) => error.code === 'GUARD_BLOCKED',
+    )
     assert.equal(guardRequest('page.cookies', {}, { allowSensitive: true }), true)
   })
 
   it('requires allowCdp for page.runJs', () => {
-    assert.throws(() => guardRequest('page.runJs', { code: '1' }), (error) => {
-      assert.equal(error.code, 'GUARD_BLOCKED')
-      assert.match(error.message, /allowCdp/)
-      return true
-    })
+    assert.throws(
+      () => guardRequest('page.runJs', { code: '1' }),
+      (error) => {
+        assert.equal(error.code, 'GUARD_BLOCKED')
+        assert.match(error.message, /allowCdp/)
+        return true
+      },
+    )
     assert.equal(guardRequest('page.runJs', { code: '1' }, { allowCdp: true }), true)
   })
 

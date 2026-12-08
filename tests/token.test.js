@@ -18,7 +18,11 @@ before(() => {
 })
 
 after(() => {
-  try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+    /* best effort */
+  }
 })
 
 describe('token file', () => {

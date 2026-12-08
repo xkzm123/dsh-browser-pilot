@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Everything that runs on a plain Node runtime: artifact freshness, types,
+  # lint, the unit/mock suite, and the static MV3 contract.
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        # No lock file is committed on purpose: the package ships zero runtime
+        # dependencies beyond `ws`, and dev tools are pinned by range.
+        run: npm install --no-package-lock
+      - name: Generated artifacts match src/
+        run: npm run build:check
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint and format
+        run: npm run lint
+      - name: Unit and mock end-to-end tests
+        run: npm test
+      - name: MV3 contract
+        run: npm run verify
+
+  # The real-browser acceptance suite needs Windows (the UIA fallback is
+  # Windows-only and Edge is preinstalled on the runner). It is advisory until
+  # it has a green history on this repository's runners: a red here is a signal,
+  # not a merge blocker.
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm install --no-package-lock
+      - name: Build
+        run: npm run build
+      - name: Real Edge acceptance (S0-S5 + MV3 idle survival)
+        env:
+          E2E_HEADLESS: '1'
+          E2E_CHANNEL: msedge
+        run: npm run e2e
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: e2e/.artifacts
+          if-no-files-found: ignore

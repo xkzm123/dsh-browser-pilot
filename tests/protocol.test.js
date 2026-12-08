@@ -8,27 +8,27 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  BridgeError,
-  CLOSE_CODES,
-  ENGINE_SUPPORT,
-  METHOD_NAMES,
-  METHODS,
-  PROTOCOL_VERSION,
-  SOFT_RESULT_BYTES,
   assertEngineSupport,
+  BridgeError,
   bridgeError,
   byteSize,
+  CLOSE_CODES,
   decodeFrame,
+  ENGINE_SUPPORT,
   encodeFrame,
   errorFrame,
   formatPairing,
   isMethod,
   isWriteMethod,
+  METHOD_NAMES,
+  METHODS,
   needsCdp,
   needsSensitive,
+  PROTOCOL_VERSION,
   parsePairing,
   requestFrame,
   resultFrame,
+  SOFT_RESULT_BYTES,
   validateHello,
   validateParams,
 } from '../lib/protocol.js'
@@ -45,14 +45,39 @@ describe('protocol constants', () => {
 
   it('declares every method the plan lists', () => {
     const required = [
-      'tabs.list', 'tabs.get', 'tabs.open', 'tabs.activate', 'tabs.close',
-      'tabs.reload', 'tabs.goBack', 'tabs.goForward',
-      'page.navigate', 'page.wait', 'page.info', 'page.text', 'page.html',
-      'page.snapshot', 'page.query', 'page.meta', 'page.click', 'page.type',
-      'page.pressKey', 'page.scroll', 'page.select', 'page.upload', 'page.batch',
-      'page.cookies', 'page.storage', 'page.screenshot', 'page.pixel',
-      'page.runJs', 'page.consoleErrors', 'page.networkErrors',
-      'debugger.attach', 'debugger.status', 'debugger.detach',
+      'tabs.list',
+      'tabs.get',
+      'tabs.open',
+      'tabs.activate',
+      'tabs.close',
+      'tabs.reload',
+      'tabs.goBack',
+      'tabs.goForward',
+      'page.navigate',
+      'page.wait',
+      'page.info',
+      'page.text',
+      'page.html',
+      'page.snapshot',
+      'page.query',
+      'page.meta',
+      'page.click',
+      'page.type',
+      'page.pressKey',
+      'page.scroll',
+      'page.select',
+      'page.upload',
+      'page.batch',
+      'page.cookies',
+      'page.storage',
+      'page.screenshot',
+      'page.pixel',
+      'page.runJs',
+      'page.consoleErrors',
+      'page.networkErrors',
+      'debugger.attach',
+      'debugger.status',
+      'debugger.detach',
     ]
     for (const method of required) assert.ok(METHOD_NAMES.includes(method), `missing ${method}`)
   })
@@ -147,7 +172,12 @@ describe('frames', () => {
   it('round-trips a request', () => {
     const frame = requestFrame('req_1', 'page.click', { selector: '#go' }, { tabId: 7, timeoutMs: 900 })
     assert.deepEqual(JSON.parse(encodeFrame(frame)), {
-      type: 'req', id: 'req_1', method: 'page.click', params: { selector: '#go' }, tabId: 7, timeoutMs: 900,
+      type: 'req',
+      id: 'req_1',
+      method: 'page.click',
+      params: { selector: '#go' },
+      tabId: 7,
+      timeoutMs: 900,
     })
     const decoded = decodeFrame(encodeFrame(frame))
     assert.equal(decoded.ok, true)
@@ -224,11 +254,14 @@ describe('method policy', () => {
   })
 
   it('refuses a method the UIA engine cannot do', () => {
-    assert.throws(() => assertEngineSupport('uia', 'page.html'), (error) => {
-      assert.equal(error.code, 'ENGINE_UNSUPPORTED')
-      assert.match(error.hint, /extension/)
-      return true
-    })
+    assert.throws(
+      () => assertEngineSupport('uia', 'page.html'),
+      (error) => {
+        assert.equal(error.code, 'ENGINE_UNSUPPORTED')
+        assert.match(error.hint, /extension/)
+        return true
+      },
+    )
     assert.doesNotThrow(() => assertEngineSupport('uia', 'page.text'))
     assert.doesNotThrow(() => assertEngineSupport('extension', 'page.html'))
   })

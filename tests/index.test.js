@@ -9,11 +9,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import net from 'node:net'
-import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { apply, resolveConfig } from '../lib/index.js'
-import { TEST_EXTENSION_ID, openClient } from './helpers/mock-client.js'
+import { openClient, TEST_EXTENSION_ID } from './helpers/mock-client.js'
 
 const PORT = 18999
 
@@ -191,5 +190,9 @@ describe('apply', () => {
 after(() => {
   if (previousStateDir === undefined) delete process.env.DSH_BROWSER_PILOT_STATE_DIR
   else process.env.DSH_BROWSER_PILOT_STATE_DIR = previousStateDir
-  try { fs.rmSync(stateDir, { recursive: true, force: true }) } catch { /* best effort */ }
+  try {
+    fs.rmSync(stateDir, { recursive: true, force: true })
+  } catch {
+    /* best effort */
+  }
 })

@@ -1304,6 +1304,11 @@ function Invoke-BctlBatch {
 }
 
 # ---------------------------------------------------------------- entry point
+# scripts/uia-host.ps1 sets BCTL_LIBRARY_ONLY=1 and dot-sources this file to get
+# the functions only: it calls Invoke-BctlCli itself, once per request. Without
+# the flag the dispatcher below would run the `help` command at load time and
+# print it onto the host's stdout, which is the JSON-RPC channel.
+if ($env:BCTL_LIBRARY_ONLY -eq '1') { return }
 if ($ArgList.Count -ge 1 -and $ArgList[0] -match '^(?i)(batch|seq|pipeline)$') {
     if ($ArgList.Count -ge 2) { Invoke-BctlBatch -ArgList @($ArgList[1..($ArgList.Count - 1)]) }
     else { Invoke-BctlBatch -ArgList @() }

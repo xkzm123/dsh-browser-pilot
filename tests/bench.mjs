@@ -10,8 +10,8 @@
  * plan (§6.1), so a regression cannot hide in a pretty table.
  */
 
-import { createRouter } from '../lib/router.js'
 import { resolveConfig } from '../lib/index.js'
+import { createRouter } from '../lib/router.js'
 import { openClient, startServer } from './helpers/mock-client.js'
 
 const ITERATIONS = 50
@@ -31,13 +31,39 @@ const BUDGET = {
 function answerFor(frame) {
   switch (frame.method) {
     case 'tabs.list':
-      return { tabs: Array.from({ length: 8 }, (_, index) => ({ tabId: index + 1, windowId: 1, url: 'https://example.com/', title: `Tab ${index + 1}`, active: index === 0, index: index + 1 })) }
+      return {
+        tabs: Array.from({ length: 8 }, (_, index) => ({
+          tabId: index + 1,
+          windowId: 1,
+          url: 'https://example.com/',
+          title: `Tab ${index + 1}`,
+          active: index === 0,
+          index: index + 1,
+        })),
+      }
     case 'page.info':
-      return { url: 'https://example.com/', title: 'Example', readyState: 'complete', viewport: { width: 1440, height: 900, dpr: 2 }, scroll: { x: 0, y: 0 } }
+      return {
+        url: 'https://example.com/',
+        title: 'Example',
+        readyState: 'complete',
+        viewport: { width: 1440, height: 900, dpr: 2 },
+        scroll: { x: 0, y: 0 },
+      }
     case 'page.text':
       return { text: 'lorem ipsum '.repeat(500), chars: 6000, truncated: false }
     case 'page.snapshot':
-      return { generation: 1, nodes: Array.from({ length: 300 }, (_, index) => ({ ref: `e${index + 1}`, role: 'button', name: `Node ${index + 1}`, tag: 'button', selector: `#n${index + 1}`, visible: true, disabled: false })) }
+      return {
+        generation: 1,
+        nodes: Array.from({ length: 300 }, (_, index) => ({
+          ref: `e${index + 1}`,
+          role: 'button',
+          name: `Node ${index + 1}`,
+          tag: 'button',
+          selector: `#n${index + 1}`,
+          visible: true,
+          disabled: false,
+        })),
+      }
     case 'page.click':
       return { clicked: true, tag: 'button', text: 'Go' }
     case 'page.type':
@@ -70,10 +96,14 @@ async function main() {
   const rows = []
   let failed = false
   for (const [method, [p50Budget, p95Budget]] of Object.entries(BUDGET)) {
-    const params = method === 'page.click' ? { selector: '#go' }
-      : method === 'page.type' ? { selector: '#q', text: 'x'.repeat(20) }
-        : method === 'page.batch' ? { steps: Array.from({ length: 5 }, () => ({ method: 'page.text', params: {} })) }
-          : {}
+    const params =
+      method === 'page.click'
+        ? { selector: '#go' }
+        : method === 'page.type'
+          ? { selector: '#q', text: 'x'.repeat(20) }
+          : method === 'page.batch'
+            ? { steps: Array.from({ length: 5 }, () => ({ method: 'page.text', params: {} })) }
+            : {}
     const samples = []
     for (let i = 0; i < ITERATIONS; i++) {
       const started = process.hrtime.bigint()
@@ -91,13 +121,9 @@ async function main() {
   const header = ['method', 'p50 ms', 'p95 ms', 'budget p50/p95', 'verdict']
   console.log(header.join('\t'))
   for (const row of rows) {
-    console.log([
-      row.method,
-      row.p50.toFixed(2),
-      row.p95.toFixed(2),
-      `${row.p50Budget}/${row.p95Budget}`,
-      row.ok ? 'ok' : 'MISS',
-    ].join('\t'))
+    console.log(
+      [row.method, row.p50.toFixed(2), row.p95.toFixed(2), `${row.p50Budget}/${row.p95Budget}`, row.ok ? 'ok' : 'MISS'].join('\t'),
+    )
   }
   console.log(`\n${ITERATIONS} iterations per method, mock extension answering instantly.`)
   console.log('This is the server-side floor, not browser latency.')

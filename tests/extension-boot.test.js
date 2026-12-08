@@ -34,7 +34,9 @@ function event() {
   const listeners = []
   return {
     listeners,
-    addListener: (fn) => { listeners.push(fn) },
+    addListener: (fn) => {
+      listeners.push(fn)
+    },
     removeListener: (fn) => {
       const at = listeners.indexOf(fn)
       if (at >= 0) listeners.splice(at, 1)
@@ -163,10 +165,7 @@ test('granting the permission later binds them without reloading the worker', as
 test('debugger is a required permission, not an unreachable optional one', async () => {
   const { readFile } = await import('node:fs/promises')
   const manifest = JSON.parse(await readFile(path.join(here, '..', 'extension', 'manifest.json'), 'utf8'))
-  assert.ok(
-    Array.isArray(manifest.permissions) && manifest.permissions.includes('debugger'),
-    'manifest.permissions must include debugger',
-  )
+  assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('debugger'), 'manifest.permissions must include debugger')
   const optional = Array.isArray(manifest.optional_permissions) ? manifest.optional_permissions : []
   assert.equal(
     optional.includes('debugger'),

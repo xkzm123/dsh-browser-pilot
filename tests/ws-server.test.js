@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { describe, it } from 'node:test'
-import { TEST_ORIGIN, TEST_TOKEN, expectClose, openClient, startServer, until } from './helpers/mock-client.js'
+import { expectClose, openClient, startServer, TEST_ORIGIN, TEST_TOKEN, until } from './helpers/mock-client.js'
 
 describe('handshake', () => {
   it('answers hello with hello_ack', async (t) => {
@@ -212,7 +212,10 @@ describe('calls', () => {
       server.call('page.text', { selector: 'b' }),
       server.call('page.text', { selector: 'c' }),
     ])
-    assert.deepEqual(results.map((r) => r.echo), ['a', 'b', 'c'])
+    assert.deepEqual(
+      results.map((r) => r.echo),
+      ['a', 'b', 'c'],
+    )
     client.ws.close()
   })
 
@@ -387,7 +390,9 @@ function request(port, path, { method = 'GET', headers = {}, body = '' } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
       let text = ''
-      res.on('data', (chunk) => { text += chunk })
+      res.on('data', (chunk) => {
+        text += chunk
+      })
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: text }))
     })
     req.on('error', reject)
@@ -507,11 +512,12 @@ describe('http endpoints', () => {
 
 describe('engine control', () => {
   const origin = 'http://127.0.0.1:12535'
-  const post = (port, payload) => request(port, '/engine', {
-    method: 'POST',
-    headers: { origin, 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
+  const post = (port, payload) =>
+    request(port, '/engine', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
 
   it('switches the engine and reports it in the view', async (t) => {
     let engine = 'auto'
@@ -536,7 +542,9 @@ describe('engine control', () => {
 
   it('rejects an unknown engine', async (t) => {
     const { server, port } = await startServer({
-      setEngine: () => { throw new Error("unknown engine 'playwright'") },
+      setEngine: () => {
+        throw new Error("unknown engine 'playwright'")
+      },
     })
     t.after(() => server.dispose())
     const res = await post(port, { engine: 'playwright' })

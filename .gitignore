@@ -5,6 +5,7 @@ shot.jpg
 *.png
 # …but the shipped icons and the README screenshots are part of the product
 !extension/*.png
+!src/extension/assets/*.png
 !references/images/*.png
 .guard-test-*/
 .e2e-upload-*/
@@ -29,3 +30,9 @@ extension-key.pem
 
 # profile backups created by the install snippet in README.zh.md §2
 dsh-browser-pilot.bak-*
+
+# build scratch (scripts/build.mjs)
+/.build-tmp/
+
+# playwright acceptance suite output (e2e/, task 4): failure screenshots + run state
+/e2e/.artifacts/

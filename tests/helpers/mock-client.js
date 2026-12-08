@@ -8,8 +8,8 @@
  */
 
 import WebSocket from 'ws'
-import { createWsServer } from '../../lib/ws-server.js'
 import { CLIENT_NAME, PROTOCOL_VERSION } from '../../lib/protocol.js'
+import { createWsServer } from '../../lib/ws-server.js'
 
 /** Extension id used by every test; the server whitelists it. */
 export const TEST_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop'
@@ -93,7 +93,14 @@ export function openClient(port, options = {}) {
         if (id ? frame.id !== id : frame.method !== method) return
         off()
         const reply = { type: 'res', id: frame.id, ok: true, result }
-        if (delayMs > 0) setTimeout(() => { try { ws.send(JSON.stringify(reply)) } catch { /* closed */ } }, delayMs)
+        if (delayMs > 0)
+          setTimeout(() => {
+            try {
+              ws.send(JSON.stringify(reply))
+            } catch {
+              /* closed */
+            }
+          }, delayMs)
         else ws.send(JSON.stringify(reply))
       })
       return off
@@ -117,18 +124,20 @@ export function openClient(port, options = {}) {
     },
   }
   if (hello) {
-    opened.then(() => {
-      client.send({
-        type: 'hello',
-        protocol,
-        token,
-        clientId,
-        client: CLIENT_NAME,
-        version: '2.0.0',
-        browser: 'chrome',
-        capabilities,
+    opened
+      .then(() => {
+        client.send({
+          type: 'hello',
+          protocol,
+          token,
+          clientId,
+          client: CLIENT_NAME,
+          version: '2.0.0',
+          browser: 'chrome',
+          capabilities,
+        })
       })
-    }).catch(() => {})
+      .catch(() => {})
   }
   return client
 }

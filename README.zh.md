@@ -43,7 +43,7 @@ if (Test-Path "$profile\dsh-browser-pilot") {
   Write-Host "旧版已备份为 dsh-browser-pilot.bak-$stamp"
 }
 New-Item -ItemType Directory "$profile\dsh-browser-pilot" | Out-Null
-tar -xzf .\dsh-browser-pilot-2.2.2.tgz -C $profile
+tar -xzf .\dsh-browser-pilot-2.3.0.tgz -C $profile
 Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 ```
 
@@ -59,7 +59,7 @@ Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 2. 打开左下角（或右侧）的 **开发人员模式**。
 3. 点 **加载解压缩的扩展**，选择仓库里的 `extension` 目录：
    `<你的仓库目录>\dsh-browser-pilot\extension`
-4. 卡片上应该出现 **DSH Browser Pilot 2.2.2**，ID 是：
+4. 卡片上应该出现 **DSH Browser Pilot 2.3.0**，ID 是：
 
    ```
    engdkmknmmhbpmpejhkbhmccjdkbjhpa
@@ -131,7 +131,7 @@ python scripts\make-icons.py
 | 未连接（等待服务端） | 配对串已保存，但 18765 上没有服务（插件没启动 / 端口不一致 / 刚重启） |
 | 未配置配对串 | 还没保存过 |
 
-底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.2.2 · edge`。
+底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.3.0 · edge`。
 
 引擎切换（设置页顶部「引擎」）走的是 `POST /engine`：**点一下立即生效**，只影响后续调用，不重载插件；选择会存到 `~/.dsh/browser-pilot/engine.json`，优先于 `cordis.patch.yml` 里的 `engine`（删掉该文件就回到配置默认值）。`engine:'uia'` 时桥服务仍会监听，因为设置页要靠它切回来。
 
@@ -289,7 +289,25 @@ React 受控输入（GitHub 搜索框就是）不会丢值：`browser_type_text`
 
 ## 11. 现在的边界
 
-- 扩展本身**还没有在真机上跑完 S1–S5 人工验收**。仓库里有 155 个自动化测试（含扩展 service worker 的启动回归）与 35 项静态检查，但那不等于 Edge 里一定顺。
-- UIA 回退是**能力子集**：没有 DOM、cookie、JS，只有标题/URL/文本/控件/按键/窗口截图。默认引擎是「自动」，扩展连上就不会走它。
+- 扩展目前是**开发期构建、用户侧零构建**：`src/extension/**` 是模块化源码，`npm run build` 用 esbuild（几十毫秒）把发布态写回 `extension/`，`lib/client.js` 由 JSX + CSS 编译而来。仓库里提交的就是构建产物，所以最终用户依旧「解压即用」，Chrome 不需要任何构建步骤。
+- **配对版本号不再靠人手同步**：`package.json` 是唯一手写版本，`lib/version.js`、`extension/manifest.json`、`hello` 帧、popup 底栏、`SERVER_VERSION` 全部由构建注入。`npm run verify` 里的 `build --check` 会在任一产物与源码不一致时直接失败。
+- **真机自动化已进仓**：`npm run e2e` 用 Playwright 拉起真实 Edge/Chrome 加 `--load-extension`，跑通 S1–S5（列标签页 / 读文本与快照 / 按 ref 点击 / 原生 setter 填表 / 截图 + debugger 状态），另有 MV3 30 秒休眠存活用例。它是"验收"，不是单测，和 `npm test` 分开跑。
+- UIA 回退是**能力子集**：没有 DOM、cookie、JS，只有标题/URL/文本/控件/按键/窗口截图。默认引擎是「自动」，扩展连上就不会走它。它现在是一个**常驻 PowerShell 宿主**（stdin/stdout JSON-RPC，只加载一次 `BctlLib.ps1` 与 Add-Type），不再每次调用重启 PowerShell；`DSH_UIA_ONESHOT=1` 可退回旧的每次 spawn 行为。
 - 桌面 profile 的依赖仍写着 GitHub 版本；如果以后有人在 profile 里跑 `npm install`，会把本地这份覆盖回去——重新执行第 2 步即可。
 - 只支持 http(s) 页面；`edge://`、`chrome://`、扩展页、商店页一律拒绝。
+
+---
+
+## 12. 开发与构建
+
+```bash
+npm run build        # src/ → extension/ 与 lib/client.js（esbuild，~50 ms）
+npm run build:check  # 只校验产物是否与源码一致，不改文件（npm run verify 会调它）
+npm test             # 165 个 node:test 单测 / mock 端到端
+npm run typecheck    # tsc --noEmit（checkJs + @types/chrome + @types/node）
+npm run lint         # Biome：lint + 格式（npm run lint:fix 自动修）
+npm run verify       # 构建新鲜度 + MV3 契约 + 方法表/错误码覆盖
+npm run e2e          # Playwright：真实 Edge/Chrome 加载扩展跑验收链路
+```
+
+目录约定：`src/extension/` 是 service worker 与 content script 的源码（`handlers/` 按职责分文件，协议常量只从 `lib/protocol.js` 引），`src/client/` 是设置页的 JSX + `settings.css`，`extension/` 与 `lib/client.js` 是**生成产物**（文件头写着 `generated ... do not edit`）。改 UI 就改 JSX/CSS，改协议就改 `lib/protocol.js`，别忘了 `npm run build`。

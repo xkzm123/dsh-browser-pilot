@@ -94,7 +94,7 @@ curl -s -X OPTIONS -D - -H "Origin: dsh-app://dsh" -H "Access-Control-Request-Me
 
 ## SERVER_NOT_READY
 
-**含义**：服务端已启动，但没有扩展连着；或连接刚断、请求在途时被拒；或服务端已 `dispose`。扩展断线时所有 pending 请求会**立即**以这个码 reject，不等超时。
+**含义**：服务端已启动，但没有扩展连着；或连接刚断、请求在途时被拒；或服务端已 `dispose`。扩展断线时所有 pending 请求会**立即**以这个码 reject，不等超时。`engine:'uia'` 下还有一个来源：常驻 host 进程（`scripts/uia-host.ps1`）退出、被 dispose，或脚本本身跑不起来——同样立即 reject，下一次调用会自动重启 host。
 
 **查**：
 
@@ -308,9 +308,9 @@ Get-Content $env:USERPROFILE\.dsh\browser-pilot\audit.log -Tail 5
 
 ## INTERNAL
 
-**含义**：兜底。CDP 协议错误（`DOM.getDocument` 没根节点、`Runtime.evaluate` 异常）、扩展内部未捕获异常、（UIA 回退）`powershell` 起不来。
+**含义**：兜底。CDP 协议错误（`DOM.getDocument` 没根节点、`Runtime.evaluate` 异常）、扩展内部未捕获异常。
 
-**查**：消息原文；`debugger.status`；`chrome://extensions` 的 service worker 控制台；UIA 下确认 `scriptPath` 指向存在的 `bctl.ps1`。
+**查**：消息原文；`debugger.status`；`chrome://extensions` 的 service worker 控制台；UIA 下确认 `scriptPath` 指向存在的 `bctl.ps1`（host 脚本默认取同目录的 `uia-host.ps1`）。
 
 **修**：重试一次；仍失败就 `debugger.detach` → 重新 `debugger.attach`；再不行刷新标签页/重载扩展。同一操作稳定复现就把 `debugger.status` + 消息原文一起留下。
 
