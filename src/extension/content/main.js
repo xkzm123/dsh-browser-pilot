@@ -63,3 +63,21 @@ if (!existing || existing.version !== VERSION || typeof existing.dispatch !== 'f
 
   globalThis.__DSH__ = api
 }
+
+// The MAIN-world collector (content/capture-main.js) mirrors each network entry
+// here with `postMessage`; this is the only bridge between the two worlds. The
+// guard matters because `executeScript({files})` re-runs this file on every
+// dispatch, and a second listener would double every entry.
+if (!globalThis.__DSH_CAP_BRIDGE__) {
+  globalThis.__DSH_CAP_BRIDGE__ = true
+  globalThis.addEventListener('message', (event) => {
+    if (event.source !== globalThis) return
+    const data = event.data
+    if (!data || typeof data !== 'object' || !data.__dsh_cap) return
+    try {
+      chrome.runtime.sendMessage({ type: 'dsh.cap', entry: data.__dsh_cap })
+    } catch {
+      /* the worker may be asleep; captureRead still answers from the page ring */
+    }
+  })
+}

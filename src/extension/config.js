@@ -53,3 +53,11 @@ export const WATCHDOG_ALARM = 'watchdog'
 
 /** In-page dispatcher injected into the ISOLATED world. */
 export const DOM_SCRIPT = 'content/dom-actions.js'
+
+/**
+ * Network collector injected into the MAIN world.
+ *
+ * Separate from {@link DOM_SCRIPT} because it must run beside the page's own
+ * `fetch`, and because `files:` injection there is exempt from the page CSP.
+ */
+export const CAPTURE_SCRIPT = 'content/capture-main.js'

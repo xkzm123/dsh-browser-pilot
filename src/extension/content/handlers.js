@@ -12,6 +12,7 @@ import { batch } from './batch.js'
 import { MAX_HTML_CHARS, MAX_TEXT_CHARS } from './constants.js'
 import { accessibleName, clamp, cssPath, deepQueryAll, roleOf, round, selectorIsValid, snapshot } from './dom.js'
 import { CLOSED_SHADOW_HINT, fail } from './errors.js'
+import { doFetch } from './fetch.js'
 import { queryOp, readStorage } from './query.js'
 import { waitFor } from './wait.js'
 export const HANDLERS = {
@@ -81,6 +82,7 @@ export const HANDLERS = {
   'page.meta': (params) => queryOp({ ...(params || {}), op: 'meta' }),
   'page.storage': (params) => readStorage(params),
   'page.click': (params) => click(params),
+  'page.fetch': (params) => doFetch(params),
   'page.type': (params) => typeInto(params),
   'page.pressKey': (params) => pressKey(params),
   'page.scroll': (params) => scrollToOrBy(params),

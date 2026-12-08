@@ -28,7 +28,7 @@ extension-key.pem
 /spike/
 /.verify/
 
-# profile backups created by the install snippet in README.zh.md §2
+# profile backups created by the install snippet in README.md §2
 dsh-browser-pilot.bak-*
 
 # build scratch (scripts/build.mjs)

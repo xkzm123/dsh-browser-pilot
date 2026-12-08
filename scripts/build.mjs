@@ -96,6 +96,16 @@ await build({
   format: 'iife',
 })
 
+// The MAIN-world network collector ships as its own classic script: it is
+// injected with `files:` (exempt from the page CSP) and has to run beside the
+// page's own `fetch`, which the ISOLATED dispatcher cannot see.
+await build({
+  ...ESBUILD_COMMON,
+  entryPoints: { 'capture-main': path.join(SRC_EXT, 'content', 'capture-main.js') },
+  outfile: path.join(TMP, 'extension', 'content', 'capture-main.js'),
+  format: 'iife',
+})
+
 await build({
   ...ESBUILD_COMMON,
   banner: { js: `${banner}\n'use strict';` },

@@ -10,6 +10,7 @@
  * @module dsh-browser-pilot/extension/lifecycle
  */
 
+import { recordCapture } from './capture.js'
 import { clearIdle, describeRemoteObject, ensureBuffers, normalizeTimestamp, pushRing } from './cdp.js'
 import { BUFFER_LIMIT, WATCHDOG_ALARM } from './config.js'
 import { handlePopupMessage } from './popup.js'
@@ -164,6 +165,8 @@ export function registerListeners() {
     state.held.delete(tabId)
     state.consoleBuf.delete(tabId)
     state.netBuf.delete(tabId)
+    state.captureBuf.delete(tabId)
+    state.captureStartedAt.delete(tabId)
     sendEvent('tab.closed', {
       tabId,
       windowId: removeInfo ? removeInfo.windowId : null,
@@ -182,6 +185,12 @@ export function registerListeners() {
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== 'object' || typeof message.type !== 'string') return false
+    // The MAIN-world collector relays each entry through the ISOLATED script;
+    // `sender.tab.id` is the only trustworthy tab attribution here.
+    if (message.type === 'dsh.cap') {
+      recordCapture(_sender && _sender.tab ? _sender.tab.id : undefined, message.entry)
+      return false
+    }
     handlePopupMessage(message).then(sendResponse, (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }))
     return true
   })

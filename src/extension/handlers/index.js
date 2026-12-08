@@ -11,6 +11,7 @@
 
 import { actingHandlers } from './acting.js'
 import { batchHandlers } from './batch.js'
+import { captureHandlers } from './capture.js'
 import { debuggerHandlers } from './debugger.js'
 import { mediaHandlers } from './media.js'
 import { navigationHandlers } from './navigation.js'
@@ -27,5 +28,6 @@ export const HANDLERS = {
   ...batchHandlers,
   ...sensitiveHandlers,
   ...mediaHandlers,
+  ...captureHandlers,
   ...debuggerHandlers,
 }

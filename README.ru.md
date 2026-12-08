@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](README.md) · [简体中文](README.zh.md) · [日本語](README.ja.md) · **Русский**
+[English](README.en.md) · [简体中文](README.md) · [日本語](README.ja.md) · **Русский**
 
 # DSH Browser Pilot
 
@@ -79,7 +79,7 @@ npm pack                        # → dsh-browser-pilot-2.4.0.tgz
 
 <p align="center"><img src="references/images/popup-connected.png" alt="Попап расширения: подключено, сопряжено, отладчик разрешён" width="420"></p>
 
-## 22 инструмента
+## 24 инструмента
 
 Любой инструмент принимает необязательный `tabId`; без него действует на вкладку, выбранную `browser_use`. `—` означает, что дополнительных разрешений нет. `browser_page_query` указан дважды намеренно: это один инструмент с половиной чтения и половиной правки.
 
@@ -149,7 +149,7 @@ npm pack                        # → dsh-browser-pilot-2.4.0.tgz
 
 ```mermaid
 flowchart LR
-  A["Сессия DSH<br/>инструменты browser_* (22)"] -->|вызов в процессе| B["Мост<br/>127.0.0.1:18765<br/>token + список Origin"]
+  A["Сессия DSH<br/>инструменты browser_* (24)"] -->|вызов в процессе| B["Мост<br/>127.0.0.1:18765<br/>token + список Origin"]
   B <-->|"WebSocket (loopback)"| C["Расширение MV3<br/>в вашем Edge / Chrome"]
   C -->|chrome.tabs / scripting| D["Страница, которую вы видите"]
   C -.->|chrome.debugger, по требованию| D

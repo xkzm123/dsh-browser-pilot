@@ -14,6 +14,7 @@ var SCREENSHOT_MAX_EDGE = 4096;
 var BUFFER_LIMIT = 500;
 var WATCHDOG_ALARM = "watchdog";
 var DOM_SCRIPT = "content/dom-actions.js";
+var CAPTURE_SCRIPT = "content/capture-main.js";
 
 // src/extension/state.js
 var state = {
@@ -32,6 +33,10 @@ var state = {
   idleTimers: /* @__PURE__ */ new Map(),
   consoleBuf: /* @__PURE__ */ new Map(),
   netBuf: /* @__PURE__ */ new Map(),
+  /** Per-tab network entries relayed from the MAIN-world collector. */
+  captureBuf: /* @__PURE__ */ new Map(),
+  /** When the current capture session started, per tab. */
+  captureStartedAt: /* @__PURE__ */ new Map(),
   requestUrls: /* @__PURE__ */ new Map(),
   held: /* @__PURE__ */ new Set(),
   heldLoaded: false
@@ -260,6 +265,24 @@ var METHODS = {
       stopOnError: p(K.boolean)
     }
   },
+  // The request primitive that survives a DevTools session: it runs in the
+  // content script, so no debugger attach is involved. `write: true` because a
+  // POST to a real endpoint changes server state, and because it must not
+  // interleave with a click or a type on the same tab.
+  "page.fetch": {
+    write: true,
+    params: {
+      url: p(K.string, { required: true, maxLength: 8192 }),
+      method: p(K.string, { maxLength: 16 }),
+      headers: p(K.object),
+      body: p(K.string, { maxLength: 1024 * 1024 }),
+      credentials: p(K.string, { enum: ["include", "omit"] }),
+      redirect: p(K.string, { enum: ["follow", "manual"] }),
+      noStore: p(K.boolean),
+      timeoutMs: p(K.integer, { min: 0, max: 12e4 }),
+      bodyLimit: p(K.integer, { min: 0, max: 2e5 })
+    }
+  },
   // -------------------------------------------------------------- sensitive
   "page.cookies": {
     write: false,
@@ -311,6 +334,13 @@ var METHODS = {
     cdp: true,
     params: { limit: p(K.integer, { min: 1, max: 1e3 }), since: p(K.integer, { min: 0 }) }
   },
+  // MAIN-world collector: fetch / XHR / WebSocket, no debugger involved.
+  "page.captureStart": { write: false, params: {} },
+  "page.captureRead": {
+    write: false,
+    params: { since: p(K.integer, { min: 0 }), limit: p(K.integer, { min: 1, max: 1500 }) }
+  },
+  "page.captureStop": { write: false, params: {} },
   "debugger.attach": { write: false, params: { tabId: p(K.integer), hold: p(K.boolean) } },
   "debugger.status": { write: false, params: {} },
   "debugger.detach": { write: false, params: { tabId: p(K.integer) } }
@@ -322,10 +352,11 @@ var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)
 var encoder = new TextEncoder();
 function bridgeError2(code, message = "", hint = "", retryable) {
   const known = Object.hasOwn(ERROR_CODES, code) ? code : "INTERNAL";
+  const budget = typeof retryable === "boolean" ? retryable : ERROR_CODES[known]?.retryable ?? false;
   const body = {
     code: known,
     message: String(message || known),
-    retryable: typeof retryable === "boolean" ? retryable : ERROR_CODES[known]
+    retryable: budget
   };
   if (hint) body.hint = String(hint);
   return body;
@@ -369,6 +400,286 @@ function maskPair(pair) {
   if (at < 0) return raw;
   const token = raw.slice(at + 1);
   return `${raw.slice(0, at)}#${token.slice(0, 4)}\u2026(${token.length})`;
+}
+
+// src/extension/tabs.js
+async function getTab(tabId) {
+  try {
+    return await chrome.tabs.get(tabId);
+  } catch {
+    return null;
+  }
+}
+async function resolveTabId(explicit) {
+  if (Number.isInteger(explicit)) {
+    const tab2 = await getTab(explicit);
+    if (!tab2) throw bridgeError2("TAB_NOT_FOUND", `no tab with id ${explicit}`, "Run tabs.list to pick a live tabId.");
+    state.lastTabId = explicit;
+    return explicit;
+  }
+  if (Number.isInteger(state.lastTabId)) {
+    const remembered = await getTab(state.lastTabId);
+    if (remembered) return state.lastTabId;
+    state.lastTabId = null;
+  }
+  const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = active && active[0];
+  if (tab && Number.isInteger(tab.id)) {
+    state.lastTabId = tab.id;
+    return tab.id;
+  }
+  throw bridgeError2(
+    "TAB_NOT_SPECIFIED",
+    "no tabId was given and no default tab could be resolved",
+    "Pass tabId, or focus a normal page in the current window first."
+  );
+}
+var BLOCKED_SCHEMES = /* @__PURE__ */ new Set([
+  "chrome:",
+  "chrome-untrusted:",
+  "chrome-search:",
+  "chrome-native:",
+  "chrome-extension:",
+  "edge:",
+  "edge-untrusted:",
+  "edge-extension:",
+  "moz-extension:",
+  "about:",
+  "view-source:",
+  "devtools:",
+  "file:",
+  "opera:",
+  "brave:",
+  "vivaldi:"
+]);
+function classifyUrl(url) {
+  const raw = String(url || "");
+  if (!raw) return { ok: false, message: "the tab has no URL yet", hint: "Wait for the tab to finish loading, then retry." };
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, message: `unparseable url: ${raw.slice(0, 120)}`, hint: "Wait for the navigation to settle." };
+  }
+  if (BLOCKED_SCHEMES.has(parsed.protocol)) {
+    return {
+      ok: false,
+      message: `${parsed.protocol} pages cannot be scripted`,
+      hint: "Open a normal http(s) page in that tab; chrome://, file:// and the extension gallery are off limits."
+    };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, message: `${parsed.protocol} is not an http(s) page`, hint: "Only http(s) pages can be driven." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === "chromewebstore.google.com" || host === "chrome.google.com" && parsed.pathname.startsWith("/webstore")) {
+    return { ok: false, message: "the Chrome Web Store cannot be scripted", hint: "Chrome blocks every extension from injecting there." };
+  }
+  if (host === "microsoftedge.microsoft.com" && parsed.pathname.startsWith("/addons")) {
+    return { ok: false, message: "the Edge Add-ons store cannot be scripted", hint: "Edge blocks every extension from injecting there." };
+  }
+  return { ok: true };
+}
+async function assertInjectable(tabId) {
+  const tab = await getTab(tabId);
+  if (!tab) throw bridgeError2("TAB_NOT_FOUND", `no tab with id ${tabId}`, "Run tabs.list to pick a live tabId.");
+  if (tab.discarded) {
+    throw bridgeError2("TAB_DISCARDED", "the tab was discarded by Chrome", "Call tabs.activate to reload it, then retry.");
+  }
+  const verdict = classifyUrl(tab.url || tab.pendingUrl || "");
+  if (!verdict.ok) throw bridgeError2("UNSUPPORTED_PAGE", verdict.message, verdict.hint);
+  return tab;
+}
+
+// src/extension/page.js
+function dispatchInPage(method, params) {
+  const dsh = globalThis.__DSH__;
+  if (!dsh || typeof dsh.dispatch !== "function") {
+    return {
+      __error: {
+        code: "FRAME_MISSING",
+        message: "dom-actions.js did not install __DSH__",
+        hint: "Reload the tab and retry.",
+        retryable: true
+      }
+    };
+  }
+  return dsh.dispatch(method, params);
+}
+function refToSelectorInPage(ref) {
+  const dsh = globalThis.__DSH__;
+  if (!dsh || typeof dsh.refToSelector !== "function") return null;
+  return dsh.refToSelector(ref);
+}
+function readyStateInPage() {
+  return { readyState: document.readyState, timeOrigin: performance.timeOrigin, href: location.href };
+}
+function mapScriptError(e) {
+  const message = String(e && e.message || e || "script injection failed");
+  if (/No tab with id|Invalid tab ID/i.test(message)) return bridgeError2("TAB_NOT_FOUND", message, "Run tabs.list to pick a live tabId.");
+  if (/Cannot access contents of|extensions gallery cannot be scripted|Cannot access a chrome|Missing host permission/i.test(message)) {
+    return bridgeError2(
+      "UNSUPPORTED_PAGE",
+      message,
+      "This page refuses injection (chrome://, the Web Store, file://, or a site you removed access from)."
+    );
+  }
+  if (/Frame with ID .* was removed|The frame was removed|No frame with id|document is not ready|Extension context invalidated/i.test(message)) {
+    return bridgeError2("FRAME_MISSING", message, "The page navigated mid-call; retry once it settles.");
+  }
+  return bridgeError2("INTERNAL", message, "Retry the call; if it repeats, reload the tab.");
+}
+async function ensureContentScript(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [DOM_SCRIPT], world: "ISOLATED" });
+  } catch (e) {
+    throw mapScriptError(e);
+  }
+}
+async function runInPage(tabId, method, params) {
+  await assertInjectable(tabId);
+  await ensureContentScript(tabId);
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "ISOLATED",
+      func: dispatchInPage,
+      args: [method, params || {}]
+    });
+  } catch (e) {
+    throw mapScriptError(e);
+  }
+  const value = Array.isArray(results) && results[0] ? results[0].result : void 0;
+  if (value && typeof value === "object" && value.__error) {
+    const body = value.__error;
+    throw bridgeError2(body.code, body.message, body.hint, typeof body.retryable === "boolean" ? body.retryable : void 0);
+  }
+  return value;
+}
+async function runWaitResilient(tabId, params) {
+  const timeoutMs = clamp(params.timeoutMs, 0, 12e4, 1e4);
+  const deadline = Date.now() + timeoutMs;
+  for (; ; ) {
+    try {
+      return await runInPage(tabId, "page.wait", { ...params, timeoutMs: Math.max(0, deadline - Date.now()) });
+    } catch (e) {
+      const code = e && e.code;
+      if (code !== "FRAME_MISSING") throw e;
+      if (Date.now() >= deadline) {
+        throw bridgeError2(
+          "TIMEOUT",
+          `page.wait timed out after ${timeoutMs} ms`,
+          "The page kept navigating; wait for it to settle, then retry."
+        );
+      }
+      await sleep(100);
+    }
+  }
+}
+async function refToSelector(tabId, ref) {
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "ISOLATED",
+      func: refToSelectorInPage,
+      args: [ref]
+    });
+  } catch (e) {
+    throw mapScriptError(e);
+  }
+  const selector = Array.isArray(results) && results[0] ? results[0].result : null;
+  if (typeof selector !== "string" || !selector) {
+    throw bridgeError2(
+      "ELEMENT_NOT_FOUND",
+      `ref ${ref} is not bound in this page`,
+      "Take a fresh page.snapshot; refs do not survive a navigation."
+    );
+  }
+  return selector;
+}
+
+// src/extension/capture.js
+var MAX_ENTRIES_PER_TAB = 1500;
+var MAX_TEXT = 4e3;
+var DEFAULT_READ = 100;
+function sanitize(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const text = (value) => typeof value === "string" ? value.slice(0, MAX_TEXT) : null;
+  return {
+    t: Number.isFinite(entry.t) ? Math.round(entry.t) : Date.now(),
+    kind: typeof entry.kind === "string" ? entry.kind.slice(0, 24) : "unknown",
+    method: text(entry.method),
+    url: text(entry.url),
+    status: Number.isFinite(entry.status) ? entry.status : null,
+    ms: Number.isFinite(entry.ms) ? Math.round(entry.ms) : null,
+    bytes: Number.isFinite(entry.bytes) ? entry.bytes : null,
+    error: text(entry.error),
+    requestBody: text(entry.requestBody),
+    body: text(entry.body)
+  };
+}
+function recordCapture(tabId, entry) {
+  if (!Number.isInteger(tabId)) return;
+  const clean = sanitize(entry);
+  if (!clean) return;
+  let ring = state.captureBuf.get(tabId);
+  if (!ring) {
+    ring = [];
+    state.captureBuf.set(tabId, ring);
+  }
+  ring.push(clean);
+  if (ring.length > MAX_ENTRIES_PER_TAB) ring.splice(0, ring.length - MAX_ENTRIES_PER_TAB);
+}
+async function captureStart(tabId) {
+  await assertInjectable(tabId);
+  await ensureContentScript(tabId);
+  state.captureBuf.set(tabId, []);
+  state.captureStartedAt.set(tabId, Date.now());
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: [CAPTURE_SCRIPT] });
+  } catch (e) {
+    throw mapScriptError(e);
+  }
+  return {
+    tabId,
+    capturing: true,
+    startedAt: state.captureStartedAt.get(tabId),
+    note: "DevTools may stay open: this path never attaches the debugger."
+  };
+}
+async function captureRead(tabId, params = {}) {
+  const ring = state.captureBuf.get(tabId) || [];
+  const limit = clamp(params.limit, 1, MAX_ENTRIES_PER_TAB, DEFAULT_READ);
+  const since = Number.isFinite(params.since) ? params.since : 0;
+  const filtered = since > 0 ? ring.filter((entry) => entry.t >= since) : ring;
+  const entries = filtered.slice(-limit);
+  return {
+    entries,
+    count: entries.length,
+    total: ring.length,
+    startedAt: state.captureStartedAt.get(tabId) || null
+  };
+}
+async function captureStop(tabId) {
+  let stopped = false;
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: () => {
+        const api = window.__DSH_CAP;
+        if (!api) return false;
+        api.paused = true;
+        return true;
+      }
+    });
+    stopped = Array.isArray(results) && results[0] ? results[0].result === true : false;
+  } catch (e) {
+    throw mapScriptError(e);
+  }
+  return { tabId, capturing: false, stopped, kept: (state.captureBuf.get(tabId) || []).length };
 }
 
 // src/extension/storage.js
@@ -996,6 +1307,8 @@ function registerListeners() {
     state.held.delete(tabId);
     state.consoleBuf.delete(tabId);
     state.netBuf.delete(tabId);
+    state.captureBuf.delete(tabId);
+    state.captureStartedAt.delete(tabId);
     sendEvent("tab.closed", {
       tabId,
       windowId: removeInfo ? removeInfo.windowId : null,
@@ -1011,207 +1324,13 @@ function registerListeners() {
   });
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== "object" || typeof message.type !== "string") return false;
+    if (message.type === "dsh.cap") {
+      recordCapture(_sender && _sender.tab ? _sender.tab.id : void 0, message.entry);
+      return false;
+    }
     handlePopupMessage(message).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
     return true;
   });
-}
-
-// src/extension/tabs.js
-async function getTab(tabId) {
-  try {
-    return await chrome.tabs.get(tabId);
-  } catch {
-    return null;
-  }
-}
-async function resolveTabId(explicit) {
-  if (Number.isInteger(explicit)) {
-    const tab2 = await getTab(explicit);
-    if (!tab2) throw bridgeError2("TAB_NOT_FOUND", `no tab with id ${explicit}`, "Run tabs.list to pick a live tabId.");
-    state.lastTabId = explicit;
-    return explicit;
-  }
-  if (Number.isInteger(state.lastTabId)) {
-    const remembered = await getTab(state.lastTabId);
-    if (remembered) return state.lastTabId;
-    state.lastTabId = null;
-  }
-  const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const tab = active && active[0];
-  if (tab && Number.isInteger(tab.id)) {
-    state.lastTabId = tab.id;
-    return tab.id;
-  }
-  throw bridgeError2(
-    "TAB_NOT_SPECIFIED",
-    "no tabId was given and no default tab could be resolved",
-    "Pass tabId, or focus a normal page in the current window first."
-  );
-}
-var BLOCKED_SCHEMES = /* @__PURE__ */ new Set([
-  "chrome:",
-  "chrome-untrusted:",
-  "chrome-search:",
-  "chrome-native:",
-  "chrome-extension:",
-  "edge:",
-  "edge-untrusted:",
-  "edge-extension:",
-  "moz-extension:",
-  "about:",
-  "view-source:",
-  "devtools:",
-  "file:",
-  "opera:",
-  "brave:",
-  "vivaldi:"
-]);
-function classifyUrl(url) {
-  const raw = String(url || "");
-  if (!raw) return { ok: false, message: "the tab has no URL yet", hint: "Wait for the tab to finish loading, then retry." };
-  let parsed;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return { ok: false, message: `unparseable url: ${raw.slice(0, 120)}`, hint: "Wait for the navigation to settle." };
-  }
-  if (BLOCKED_SCHEMES.has(parsed.protocol)) {
-    return {
-      ok: false,
-      message: `${parsed.protocol} pages cannot be scripted`,
-      hint: "Open a normal http(s) page in that tab; chrome://, file:// and the extension gallery are off limits."
-    };
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, message: `${parsed.protocol} is not an http(s) page`, hint: "Only http(s) pages can be driven." };
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (host === "chromewebstore.google.com" || host === "chrome.google.com" && parsed.pathname.startsWith("/webstore")) {
-    return { ok: false, message: "the Chrome Web Store cannot be scripted", hint: "Chrome blocks every extension from injecting there." };
-  }
-  if (host === "microsoftedge.microsoft.com" && parsed.pathname.startsWith("/addons")) {
-    return { ok: false, message: "the Edge Add-ons store cannot be scripted", hint: "Edge blocks every extension from injecting there." };
-  }
-  return { ok: true };
-}
-async function assertInjectable(tabId) {
-  const tab = await getTab(tabId);
-  if (!tab) throw bridgeError2("TAB_NOT_FOUND", `no tab with id ${tabId}`, "Run tabs.list to pick a live tabId.");
-  if (tab.discarded) {
-    throw bridgeError2("TAB_DISCARDED", "the tab was discarded by Chrome", "Call tabs.activate to reload it, then retry.");
-  }
-  const verdict = classifyUrl(tab.url || tab.pendingUrl || "");
-  if (!verdict.ok) throw bridgeError2("UNSUPPORTED_PAGE", verdict.message, verdict.hint);
-  return tab;
-}
-
-// src/extension/page.js
-function dispatchInPage(method, params) {
-  const dsh = globalThis.__DSH__;
-  if (!dsh || typeof dsh.dispatch !== "function") {
-    return {
-      __error: {
-        code: "FRAME_MISSING",
-        message: "dom-actions.js did not install __DSH__",
-        hint: "Reload the tab and retry.",
-        retryable: true
-      }
-    };
-  }
-  return dsh.dispatch(method, params);
-}
-function refToSelectorInPage(ref) {
-  const dsh = globalThis.__DSH__;
-  if (!dsh || typeof dsh.refToSelector !== "function") return null;
-  return dsh.refToSelector(ref);
-}
-function readyStateInPage() {
-  return { readyState: document.readyState, timeOrigin: performance.timeOrigin, href: location.href };
-}
-function mapScriptError(e) {
-  const message = String(e && e.message || e || "script injection failed");
-  if (/No tab with id|Invalid tab ID/i.test(message)) return bridgeError2("TAB_NOT_FOUND", message, "Run tabs.list to pick a live tabId.");
-  if (/Cannot access contents of|extensions gallery cannot be scripted|Cannot access a chrome|Missing host permission/i.test(message)) {
-    return bridgeError2(
-      "UNSUPPORTED_PAGE",
-      message,
-      "This page refuses injection (chrome://, the Web Store, file://, or a site you removed access from)."
-    );
-  }
-  if (/Frame with ID .* was removed|The frame was removed|No frame with id|document is not ready|Extension context invalidated/i.test(message)) {
-    return bridgeError2("FRAME_MISSING", message, "The page navigated mid-call; retry once it settles.");
-  }
-  return bridgeError2("INTERNAL", message, "Retry the call; if it repeats, reload the tab.");
-}
-async function ensureContentScript(tabId) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: [DOM_SCRIPT], world: "ISOLATED" });
-  } catch (e) {
-    throw mapScriptError(e);
-  }
-}
-async function runInPage(tabId, method, params) {
-  await assertInjectable(tabId);
-  await ensureContentScript(tabId);
-  let results;
-  try {
-    results = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "ISOLATED",
-      func: dispatchInPage,
-      args: [method, params || {}]
-    });
-  } catch (e) {
-    throw mapScriptError(e);
-  }
-  const value = Array.isArray(results) && results[0] ? results[0].result : void 0;
-  if (value && typeof value === "object" && value.__error) {
-    const body = value.__error;
-    throw bridgeError2(body.code, body.message, body.hint, typeof body.retryable === "boolean" ? body.retryable : void 0);
-  }
-  return value;
-}
-async function runWaitResilient(tabId, params) {
-  const timeoutMs = clamp(params.timeoutMs, 0, 12e4, 1e4);
-  const deadline = Date.now() + timeoutMs;
-  for (; ; ) {
-    try {
-      return await runInPage(tabId, "page.wait", { ...params, timeoutMs: Math.max(0, deadline - Date.now()) });
-    } catch (e) {
-      const code = e && e.code;
-      if (code !== "FRAME_MISSING") throw e;
-      if (Date.now() >= deadline) {
-        throw bridgeError2(
-          "TIMEOUT",
-          `page.wait timed out after ${timeoutMs} ms`,
-          "The page kept navigating; wait for it to settle, then retry."
-        );
-      }
-      await sleep(100);
-    }
-  }
-}
-async function refToSelector(tabId, ref) {
-  let results;
-  try {
-    results = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "ISOLATED",
-      func: refToSelectorInPage,
-      args: [ref]
-    });
-  } catch (e) {
-    throw mapScriptError(e);
-  }
-  const selector = Array.isArray(results) && results[0] ? results[0].result : null;
-  if (typeof selector !== "string" || !selector) {
-    throw bridgeError2(
-      "ELEMENT_NOT_FOUND",
-      `ref ${ref} is not bound in this page`,
-      "Take a fresh page.snapshot; refs do not survive a navigation."
-    );
-  }
-  return selector;
 }
 
 // src/extension/input.js
@@ -1341,6 +1460,9 @@ var actingHandlers = {
   },
   "page.scroll": async (ctx) => runInPage(await ctx.tabId(), "page.scroll", ctx.params),
   "page.select": async (ctx) => runInPage(await ctx.tabId(), "page.select", ctx.params),
+  // Sending a request stays in the content-script channel: `page.runJs` would
+  // need the debugger, and a DevTools session on the tab already owns it.
+  "page.fetch": async (ctx) => runInPage(await ctx.tabId(), "page.fetch", ctx.params),
   "page.upload": async (ctx) => {
     const tabId = await ctx.tabId();
     const files = Array.isArray(ctx.params.files) ? ctx.params.files.map(String) : [];
@@ -1443,6 +1565,13 @@ var batchHandlers = {
     }
     return { steps: results, count: results.length, stopped, total: steps.length };
   }
+};
+
+// src/extension/handlers/capture.js
+var captureHandlers = {
+  "page.captureStart": async (ctx) => captureStart(await ctx.tabId()),
+  "page.captureRead": async (ctx) => captureRead(await ctx.tabId(), ctx.params),
+  "page.captureStop": async (ctx) => captureStop(await ctx.tabId())
 };
 
 // src/extension/handlers/debugger.js
@@ -2049,6 +2178,7 @@ var HANDLERS = {
   ...batchHandlers,
   ...sensitiveHandlers,
   ...mediaHandlers,
+  ...captureHandlers,
   ...debuggerHandlers
 };
 

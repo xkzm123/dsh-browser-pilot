@@ -28,6 +28,10 @@ export const state = {
   idleTimers: new Map(),
   consoleBuf: new Map(),
   netBuf: new Map(),
+  /** Per-tab network entries relayed from the MAIN-world collector. */
+  captureBuf: new Map(),
+  /** When the current capture session started, per tab. */
+  captureStartedAt: new Map(),
   requestUrls: new Map(),
   held: new Set(),
   heldLoaded: false,

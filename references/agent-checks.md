@@ -1,6 +1,6 @@
 # Agent 验收协议 · dsh-browser-pilot 2.4.0
 
-> **给执行者模型看的**。人类读者请走 [README.zh.md](../README.zh.md) 与 [troubleshooting.md](troubleshooting.md)。
+> **给执行者模型看的**。人类读者请走 [README.md](../README.md) 与 [troubleshooting.md](troubleshooting.md)。
 > 用法：新会话里说 *"按 `references/agent-checks.md` 跑一遍验收，最后给我结论表"* 即可。
 
 ## 0. 执行约定（先读，违反即作废）

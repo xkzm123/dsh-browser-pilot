@@ -243,7 +243,7 @@ describe('tools over a mock extension', () => {
     }
   })
 
-  it('registers exactly the 22 documented tools', () => {
+  it('registers exactly the 24 documented tools', () => {
     const expected = [
       'browser_use',
       'browser_windows',
@@ -267,6 +267,8 @@ describe('tools over a mock extension', () => {
       'browser_batch',
       'browser_upload',
       'browser_status',
+      'browser_fetch',
+      'browser_capture',
     ]
     assert.deepEqual([...registry.keys()].sort(), expected.sort())
   })

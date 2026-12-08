@@ -37,6 +37,10 @@ export const actingHandlers = {
   'page.scroll': async (ctx) => runInPage(await ctx.tabId(), 'page.scroll', ctx.params),
   'page.select': async (ctx) => runInPage(await ctx.tabId(), 'page.select', ctx.params),
 
+  // Sending a request stays in the content-script channel: `page.runJs` would
+  // need the debugger, and a DevTools session on the tab already owns it.
+  'page.fetch': async (ctx) => runInPage(await ctx.tabId(), 'page.fetch', ctx.params),
+
   'page.upload': async (ctx) => {
     const tabId = await ctx.tabId()
     const files = Array.isArray(ctx.params.files) ? ctx.params.files.map(String) : []

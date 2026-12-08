@@ -230,6 +230,24 @@
         stopOnError: p(K.boolean)
       }
     },
+    // The request primitive that survives a DevTools session: it runs in the
+    // content script, so no debugger attach is involved. `write: true` because a
+    // POST to a real endpoint changes server state, and because it must not
+    // interleave with a click or a type on the same tab.
+    "page.fetch": {
+      write: true,
+      params: {
+        url: p(K.string, { required: true, maxLength: 8192 }),
+        method: p(K.string, { maxLength: 16 }),
+        headers: p(K.object),
+        body: p(K.string, { maxLength: 1024 * 1024 }),
+        credentials: p(K.string, { enum: ["include", "omit"] }),
+        redirect: p(K.string, { enum: ["follow", "manual"] }),
+        noStore: p(K.boolean),
+        timeoutMs: p(K.integer, { min: 0, max: 12e4 }),
+        bodyLimit: p(K.integer, { min: 0, max: 2e5 })
+      }
+    },
     // -------------------------------------------------------------- sensitive
     "page.cookies": {
       write: false,
@@ -281,6 +299,13 @@
       cdp: true,
       params: { limit: p(K.integer, { min: 1, max: 1e3 }), since: p(K.integer, { min: 0 }) }
     },
+    // MAIN-world collector: fetch / XHR / WebSocket, no debugger involved.
+    "page.captureStart": { write: false, params: {} },
+    "page.captureRead": {
+      write: false,
+      params: { since: p(K.integer, { min: 0 }), limit: p(K.integer, { min: 1, max: 1500 }) }
+    },
+    "page.captureStop": { write: false, params: {} },
     "debugger.attach": { write: false, params: { tabId: p(K.integer), hold: p(K.boolean) } },
     "debugger.status": { write: false, params: {} },
     "debugger.detach": { write: false, params: { tabId: p(K.integer) } }
@@ -1169,6 +1194,89 @@
     return result;
   }
 
+  // src/extension/content/fetch.js
+  var MAX_BODY_CHARS = 2e5;
+  var DEFAULT_BODY_CHARS = 2e4;
+  var DEFAULT_TIMEOUT_MS = 15e3;
+  function headersToObject(headers) {
+    const out = {};
+    try {
+      headers.forEach((value, key) => {
+        out[String(key)] = String(value);
+      });
+    } catch {
+    }
+    return out;
+  }
+  async function doFetch(params) {
+    const p2 = params || {};
+    let target;
+    try {
+      target = new URL(String(p2.url || ""), location.href).toString();
+    } catch {
+      return fail(
+        "BAD_REQUEST",
+        "page.fetch needs an absolute or same-origin url",
+        'Pass "/api/thing" or "https://host/api/thing".'
+      );
+    }
+    if (!/^https?:/i.test(target)) {
+      return fail("BAD_REQUEST", `${target} is not an http(s) request`, "Only http:// and https:// can be fetched.");
+    }
+    const method = String(p2.method || "GET").toUpperCase();
+    const timeoutMs = clamp(p2.timeoutMs, 0, 12e4, DEFAULT_TIMEOUT_MS);
+    const bodyLimit = clamp(p2.bodyLimit, 0, MAX_BODY_CHARS, DEFAULT_BODY_CHARS);
+    const headers = p2.headers && typeof p2.headers === "object" && !Array.isArray(p2.headers) ? p2.headers : void 0;
+    const allowsBody = method !== "GET" && method !== "HEAD";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = performance.now();
+    try {
+      const response = await fetch(target, {
+        method,
+        headers,
+        body: allowsBody && typeof p2.body === "string" ? p2.body : void 0,
+        credentials: p2.credentials === "omit" ? "omit" : "include",
+        cache: p2.noStore === false ? "default" : "no-store",
+        redirect: p2.redirect === "manual" ? "manual" : "follow",
+        signal: controller.signal
+      });
+      let text = "";
+      try {
+        text = await response.text();
+      } catch {
+        text = "";
+      }
+      return {
+        url: response.url,
+        method,
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
+        redirected: response.redirected,
+        ms: Math.round(performance.now() - startedAt),
+        bytes: text.length,
+        contentType: response.headers.get("content-type"),
+        headers: headersToObject(response.headers),
+        body: text.slice(0, bodyLimit),
+        truncated: text.length > bodyLimit,
+        via: "scripting-isolated"
+      };
+    } catch (e) {
+      const aborted = e && e.name === "AbortError";
+      if (aborted) {
+        return fail("TIMEOUT", `page.fetch exceeded ${timeoutMs} ms`, "Raise timeoutMs, or fetch a cheaper URL.");
+      }
+      return fail(
+        "INTERNAL",
+        `page.fetch failed: ${String(e && e.message || e)}`,
+        "A cross-origin target needs CORS headers; a same-origin URL always works. Check the URL, then retry."
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // src/extension/content/query.js
   function readStorage(params) {
     const p2 = params || {};
@@ -1584,6 +1692,7 @@
     "page.meta": (params) => queryOp({ ...params || {}, op: "meta" }),
     "page.storage": (params) => readStorage(params),
     "page.click": (params) => click(params),
+    "page.fetch": (params) => doFetch(params),
     "page.type": (params) => typeInto(params),
     "page.pressKey": (params) => pressKey(params),
     "page.scroll": (params) => scrollToOrBy(params),
@@ -1627,5 +1736,17 @@
     };
     Object.defineProperty(api, "generation", { get: () => generation, enumerable: true });
     globalThis.__DSH__ = api;
+  }
+  if (!globalThis.__DSH_CAP_BRIDGE__) {
+    globalThis.__DSH_CAP_BRIDGE__ = true;
+    globalThis.addEventListener("message", (event) => {
+      if (event.source !== globalThis) return;
+      const data = event.data;
+      if (!data || typeof data !== "object" || !data.__dsh_cap) return;
+      try {
+        chrome.runtime.sendMessage({ type: "dsh.cap", entry: data.__dsh_cap });
+      } catch {
+      }
+    });
   }
 })();

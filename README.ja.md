@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](README.md) · [简体中文](README.zh.md) · **日本語** · [Русский](README.ru.md)
+[English](README.en.md) · [简体中文](README.md) · **日本語** · [Русский](README.ru.md)
 
 # DSH Browser Pilot
 
@@ -79,7 +79,7 @@ Agent   browser_use        → 対象：いま見ているタブ
 
 <p align="center"><img src="references/images/popup-connected.png" alt="拡張機能ポップアップ：接続済み・ペアリング済み・デバッガー許可済み" width="420"></p>
 
-## 22 のツール
+## 24 のツール
 
 どのツールも省略可能な `tabId` を受け取ります。省略時は `browser_use` が選んだタブが対象です。`—` は追加権限なし。`browser_page_query` が 2 回出てくるのは意図的で、読み取り半分と編集半分を持つ 1 つのツールです。
 
@@ -149,7 +149,7 @@ Agent   browser_use        → 対象：いま見ているタブ
 
 ```mermaid
 flowchart LR
-  A["DSH セッション<br/>browser_* ツール（22）"] -->|プロセス内呼び出し| B["ブリッジサーバー<br/>127.0.0.1:18765<br/>token + Origin 許可リスト"]
+  A["DSH セッション<br/>browser_* ツール（24）"] -->|プロセス内呼び出し| B["ブリッジサーバー<br/>127.0.0.1:18765<br/>token + Origin 許可リスト"]
   B <-->|"WebSocket（ループバック）"| C["MV3 拡張機能<br/>あなたの Edge / Chrome 内"]
   C -->|chrome.tabs / scripting| D["いま見ているページ"]
   C -.->|必要時のみ chrome.debugger| D

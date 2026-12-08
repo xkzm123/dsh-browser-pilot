@@ -3,7 +3,7 @@
 两层接口，一份源码：
 
 - **工具层**：22 个 `browser_*` 工具，agent 直接调用。参数由宿主按 `lib/tools.js` 声明校验。
-- **RPC 层**：`lib/protocol.js` 的方法表（33 个），工具覆盖不到的部分通过 `browser_batch` 的 `steps` 调用。
+- **RPC 层**：`lib/protocol.js` 的方法表（37 个），工具覆盖不到的部分通过 `browser_batch` 的 `steps` 调用。
 
 引擎列的含义：
 
@@ -17,7 +17,7 @@
 
 ---
 
-## 一、22 个工具
+## 一、24 个工具
 
 ### `browser_status`
 
