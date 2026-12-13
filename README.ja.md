@@ -55,7 +55,7 @@ Puppeteer、Playwright、クラウドの "browser for agents" は、どれも**�
 dsh plugin --profile <profile> add dsh-browser-pilot   # npm から（バージョン表示・ワンクリック更新）
 #    または DSH → 設定 → プラグインマーケットで「Browser Pilot」を検索してインストール
 #    オフライン:
-npm pack                        # → dsh-browser-pilot-2.5.0.tgz
+npm pack                        # → dsh-browser-pilot-2.5.1.tgz
 #    展開したディレクトリで <profile>/node_modules/dsh-browser-pilot を置き換え、DSH を再起動
 
 # 2. 拡張機能を読み込む

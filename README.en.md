@@ -67,7 +67,7 @@ agent too. In exchange, the agent works in the environment where your task actua
 # 1. install the plugin — pick one
 dsh plugin --profile <profile> add dsh-browser-pilot   # from npm: versioned, one-click updates
 #    or: DSH → Settings → Plugin market → search "Browser Pilot" → Install
-#    offline: npm pack → dsh-browser-pilot-2.5.0.tgz, unpack over <profile>/node_modules/dsh-browser-pilot
+#    offline: npm pack → dsh-browser-pilot-2.5.1.tgz, unpack over <profile>/node_modules/dsh-browser-pilot
 
 # 2. load the extension
 #    edge://extensions  →  Developer mode  →  Load unpacked  →  this repo's extension/ folder
