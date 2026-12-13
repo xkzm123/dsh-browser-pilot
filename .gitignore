@@ -7,6 +7,7 @@ shot.jpg
 !extension/*.png
 !src/extension/assets/*.png
 !references/images/*.png
+!assets/*.png
 .guard-test-*/
 .e2e-upload-*/
 .e2e-state-*/
