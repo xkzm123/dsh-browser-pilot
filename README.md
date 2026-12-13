@@ -54,7 +54,7 @@ Puppeteer、Playwright、云端的 "browser for agents" 都是**另起一个**�
 # 1. 安装插件（三选一）
 dsh plugin --profile <profile> add dsh-browser-pilot   # npm 装，带版本号、可一键更新
 #    或：DSH → 设置 → 插件市场，搜「浏览器领航员」点安装
-#    离线：npm pack → dsh-browser-pilot-2.5.1.tgz，解压替换 <profile>/node_modules/dsh-browser-pilot
+#    离线：npm pack → dsh-browser-pilot-2.5.2.tgz，解压替换 <profile>/node_modules/dsh-browser-pilot
 
 # 2. 装扩展
 #    edge://extensions → 开发人员模式 → 加载解压缩的扩展 → 选本仓库的 extension/ 目录

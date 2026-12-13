@@ -43,7 +43,7 @@ if (Test-Path "$profile\dsh-browser-pilot") {
   Write-Host "旧版已备份为 dsh-browser-pilot.bak-$stamp"
 }
 New-Item -ItemType Directory "$profile\dsh-browser-pilot" | Out-Null
-tar -xzf .\dsh-browser-pilot-2.5.1.tgz -C $profile
+tar -xzf .\dsh-browser-pilot-2.5.2.tgz -C $profile
 Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 ```
 
@@ -59,7 +59,7 @@ Rename-Item "$profile\package" "$profile\dsh-browser-pilot"
 2. 打开左下角（或右侧）的 **开发人员模式**。
 3. 点 **加载解压缩的扩展**，选择仓库里的 `extension` 目录：
    `<你的仓库目录>\dsh-browser-pilot\extension`
-4. 卡片上应该出现 **DSH Browser Pilot 2.5.1**，ID 是：
+4. 卡片上应该出现 **DSH Browser Pilot 2.5.2**，ID 是：
 
    ```
    engdkmknmmhbpmpejhkbhmccjdkbjhpa
@@ -131,7 +131,7 @@ python scripts\make-icons.py
 | 未连接（等待服务端） | 配对串已保存，但 18765 上没有服务（插件没启动 / 端口不一致 / 刚重启） |
 | 未配置配对串 | 还没保存过 |
 
-底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.5.1 · edge`。
+底部一行会变成 `protocol 3 · dsh-browser-pilot-mv3 2.5.2 · edge`。
 
 引擎切换（设置页顶部「引擎」）走的是 `POST /engine`：**点一下立即生效**，只影响后续调用，不重载插件；选择会存到 `~/.dsh/browser-pilot/engine.json`，优先于 `cordis.patch.yml` 里的 `engine`（删掉该文件就回到配置默认值）。`engine:'uia'` 时桥服务仍会监听，因为设置页要靠它切回来。
 
