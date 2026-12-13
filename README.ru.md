@@ -10,6 +10,7 @@
 
 Без второго браузера, без отладочного порта, без повторного входа.
 
+[![npm](https://img.shields.io/npm/v/dsh-browser-pilot.svg)](https://www.npmjs.com/package/dsh-browser-pilot)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#разработка)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#как-это-работает)
@@ -50,8 +51,11 @@ Puppeteer, Playwright и облачные «browser for agents» запуска�
 ## Быстрый старт
 
 ```bash
-# 1. плагин в профиль DSH
-npm pack                        # → dsh-browser-pilot-2.4.0.tgz
+# 1. поставить плагин — любой способ
+dsh plugin --profile <profile> add dsh-browser-pilot   # из npm: версия и обновление в один клик
+#    или: DSH → Настройки → Магазин плагинов → «Browser Pilot» → Установить
+#    офлайн:
+npm pack                        # → dsh-browser-pilot-2.5.0.tgz
 #    замените <profile>/node_modules/dsh-browser-pilot распакованным каталогом и перезапустите DSH
 
 # 2. расширение

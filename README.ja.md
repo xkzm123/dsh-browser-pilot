@@ -10,6 +10,7 @@
 
 2 つ目のブラウザも、デバッグポートも、再ログインも要りません。
 
+[![npm](https://img.shields.io/npm/v/dsh-browser-pilot.svg)](https://www.npmjs.com/package/dsh-browser-pilot)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#開発)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#仕組み)
@@ -50,8 +51,11 @@ Puppeteer、Playwright、クラウドの "browser for agents" は、どれも**�
 ## クイックスタート
 
 ```bash
-# 1. プラグインを DSH プロファイルへ
-npm pack                        # → dsh-browser-pilot-2.4.0.tgz
+# 1. プラグインを入れる（いずれか）
+dsh plugin --profile <profile> add dsh-browser-pilot   # npm から（バージョン表示・ワンクリック更新）
+#    または DSH → 設定 → プラグインマーケットで「Browser Pilot」を検索してインストール
+#    オフライン:
+npm pack                        # → dsh-browser-pilot-2.5.0.tgz
 #    展開したディレクトリで <profile>/node_modules/dsh-browser-pilot を置き換え、DSH を再起動
 
 # 2. 拡張機能を読み込む

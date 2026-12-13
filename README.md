@@ -10,6 +10,7 @@
 
 不用再开第二个浏览器，不用暴露调试端口，更不用重新登录一遍。
 
+[![npm](https://img.shields.io/npm/v/dsh-browser-pilot.svg)](https://www.npmjs.com/package/dsh-browser-pilot)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#开发)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#它怎么工作)
@@ -50,9 +51,10 @@ Puppeteer、Playwright、云端的 "browser for agents" 都是**另起一个**�
 ## 三步开始
 
 ```bash
-# 1. 把插件放进 DSH profile
-npm pack                        # → dsh-browser-pilot-2.4.0.tgz
-#    用解压后的目录替换 <profile>/node_modules/dsh-browser-pilot，然后重启 DSH
+# 1. 安装插件（三选一）
+dsh plugin --profile <profile> add dsh-browser-pilot   # npm 装，带版本号、可一键更新
+#    或：DSH → 设置 → 插件市场，搜「浏览器领航员」点安装
+#    离线：npm pack → dsh-browser-pilot-2.5.0.tgz，解压替换 <profile>/node_modules/dsh-browser-pilot
 
 # 2. 装扩展
 #    edge://extensions → 开发人员模式 → 加载解压缩的扩展 → 选本仓库的 extension/ 目录

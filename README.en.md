@@ -12,6 +12,7 @@ type, wait, screenshot, **edit the live DOM** and **run JavaScript**.
 
 No second browser. No debug port. No "log in again".
 
+[![npm](https://img.shields.io/npm/v/dsh-browser-pilot.svg)](https://www.npmjs.com/package/dsh-browser-pilot)
 [![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](#development)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white)](#how-it-works)
@@ -63,10 +64,10 @@ agent too. In exchange, the agent works in the environment where your task actua
 ## Quick start
 
 ```bash
-# 1. put the plugin into your DSH profile
-npm pack                        # → dsh-browser-pilot-2.4.0.tgz
-#    then replace <profile>/node_modules/dsh-browser-pilot with the unpacked tarball
-#    and restart DSH
+# 1. install the plugin — pick one
+dsh plugin --profile <profile> add dsh-browser-pilot   # from npm: versioned, one-click updates
+#    or: DSH → Settings → Plugin market → search "Browser Pilot" → Install
+#    offline: npm pack → dsh-browser-pilot-2.5.0.tgz, unpack over <profile>/node_modules/dsh-browser-pilot
 
 # 2. load the extension
 #    edge://extensions  →  Developer mode  →  Load unpacked  →  this repo's extension/ folder
